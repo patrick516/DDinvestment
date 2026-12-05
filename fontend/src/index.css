@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Warm off-white background, deep brown text */
+    --background: 40 40% 97%;
+    --foreground: 25 25% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 25 25% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 25 25% 12%;
+    /* Gold: main buttons and highlights */
+    --primary: 43 96% 56%;
+    --primary-foreground: 25 30% 10%;
+    --secondary: 40 30% 94%;
+    --secondary-foreground: 25 25% 12%;
+    --muted: 40 25% 93%;
+    --muted-foreground: 25 10% 40%;
+    --accent: 40 40% 92%;
+    --accent-foreground: 25 25% 12%;
+    /* Red: low stock and errors */
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 35 25% 85%;
+    --input: 35 25% 85%;
+    --ring: 43 96% 56%;
+    --radius: 1rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply text-foreground antialiased;
+    min-height: 100dvh;
+    /* Soft cream to blush gradient behind everything */
+    background: linear-gradient(
+      160deg,
+      hsl(45 100% 95%) 0%,
+      hsl(350 70% 96%) 55%,
+      hsl(40 40% 97%) 100%
+    );
+    background-attachment: fixed;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* 16px stops iPhones from zooming in when typing in a field */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  button {
+    /* Stops double-tap zoom on buttons */
+    touch-action: manipulation;
+  }
+}
+
+@layer components {
+  /* The frosted glass card: see-through white with a soft blur */
+  .glass {
+    @apply rounded-3xl border border-white/70 bg-white/60 shadow-lg shadow-amber-900/5 backdrop-blur-xl;
+  }
+}
