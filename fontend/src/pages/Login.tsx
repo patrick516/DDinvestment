@@ -67,7 +67,10 @@ export default function Login() {
   useEffect(() => {
     api<{ setupRequired: boolean }>("/auth/status")
       .then((r) => r.setupRequired && navigate("/register", { replace: true }))
-      .catch(() => {});
+      .catch((err) => {
+        console.error("Could not read /auth/status:", err);
+        setError("Cannot reach the server. Please try again.");
+      });
   }, [navigate]);
 
   // Runs when she taps Log in (or presses Enter)

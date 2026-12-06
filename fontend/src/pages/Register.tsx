@@ -73,7 +73,10 @@ export default function Register() {
   useEffect(() => {
     api<{ setupRequired: boolean }>("/auth/status")
       .then((r) => !r.setupRequired && navigate("/login", { replace: true }))
-      .catch(() => {});
+      .catch((err) => {
+        console.error("Could not read /auth/status:", err);
+        setError("Cannot reach the server. Please try again.");
+      });
   }, [navigate]);
 
   // Update one field without touching the others
