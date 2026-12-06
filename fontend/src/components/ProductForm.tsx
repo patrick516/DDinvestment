@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { Camera, ScanBarcode, X } from "lucide-react";
+import { Camera, ImagePlus, ScanBarcode, X } from "lucide-react";
 import { api, imageUrl } from "@/lib/api";
-import { shrinkImage } from "@/lib/image";
+import { uploadImage } from "@/lib/upload";
 import type { Product } from "@/types";
 import BarcodeScanner from "@/components/BarcodeScanner";
 import BigButton from "@/components/BigButton";
@@ -47,12 +47,13 @@ export default function ProductForm({
   const set = (key: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) =>
     setForm({ ...form, [key]: e.target.value });
 
-  // She picked a photo from the camera or the gallery
   const pickPhoto = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setPhoto(file);
     setPreview(URL.createObjectURL(file));
+    // Clear the field, so taking or choosing the same photo again still works
+    e.target.value = "";
   };
 
   const submit = async (e: FormEvent) => {
@@ -60,15 +61,16 @@ export default function ProductForm({
     setError("");
     setLoading(true);
     try {
-      // FormData can carry the photo together with the text values
-      const body = new FormData();
-      Object.entries(form).forEach(([key, value]) =>
-        body.append(key, value.trim()),
+      // The typed values, with extra spaces removed
+      const body: Record<string, string> = {};
+      Object.entries(form).forEach(
+        ([key, value]) => (body[key] = value.trim()),
       );
-      if (photo) body.append("image", await shrinkImage(photo));
+      // The photo goes straight to Cloudinary, and we only keep its address
+      if (photo) body.image = await uploadImage(photo);
       await api(product ? `/products/${product._id}` : "/products", {
         method: product ? "PUT" : "POST",
-        body,
+        body: JSON.stringify(body),
       });
       onSaved();
     } catch (err) {
@@ -98,23 +100,46 @@ export default function ProductForm({
           </button>
         </div>
 
-        {/* Photo box: tap to take a photo or pick one from the gallery */}
-        <label className="flex h-36 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-input bg-white/60 text-muted-foreground">
-          {preview ? (
-            <img src={preview} alt="" className="h-full w-full object-cover" />
-          ) : (
-            <span className="flex flex-col items-center gap-1">
-              <Camera size={28} />
-              <span className="text-sm">Add a photo</span>
-            </span>
-          )}
-          <input
-            type="file"
-            accept="image/*"
-            onChange={pickPhoto}
-            className="hidden"
-          />
-        </label>
+        {/* Photo: a preview, and two ways to add one */}
+        <div className="space-y-2">
+          <div className="flex h-36 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-input bg-white/60 text-muted-foreground">
+            {preview ? (
+              <img
+                src={preview}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="flex flex-col items-center gap-1">
+                <Camera size={28} />
+                <span className="text-sm">No photo yet</span>
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {/* capture="environment" opens the back camera straight away on a phone */}
+            <label className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground shadow-md shadow-primary/30 transition active:scale-95">
+              <Camera size={20} /> Take photo
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={pickPhoto}
+                className="hidden"
+              />
+            </label>
+            {/* No capture here, so the phone opens its gallery */}
+            <label className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-input bg-white/70 font-semibold transition active:scale-95">
+              <ImagePlus size={20} /> From gallery
+              <input
+                type="file"
+                accept="image/*"
+                onChange={pickPhoto}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
 
         <Field
           label="Name"

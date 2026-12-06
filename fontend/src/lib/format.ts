@@ -7,3 +7,4 @@ export const crateText = (total: number, perCrate: number) => {
   const pieces = total % perCrate;
   return `${crates} ${crates === 1 ? "crate" : "crates"} + ${pieces} pcs`;
 };
+export const money = (n: number) => `MK ${Math.round(n).toLocaleString()}`;

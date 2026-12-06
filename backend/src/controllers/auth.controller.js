@@ -1,8 +1,7 @@
-// bcryptjs scrambles passwords and checks them later
 const bcrypt = require("bcryptjs");
-// jsonwebtoken makes the login token
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 
 // Make a token that lasts 30 days, so the phone stays logged in
 const makeToken = (user) =>
@@ -44,12 +43,10 @@ exports.setup = async (req, res) => {
     }
     const { firstName, lastName, email, password } = req.body;
     if (!password || password.length < 6) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Password must be at least 6 characters",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters",
+      });
     }
     // 10 = how strongly the password is scrambled
     const hashed = await bcrypt.hash(password, 10);
@@ -75,14 +72,16 @@ exports.login = async (req, res) => {
       .toLowerCase()
       .trim();
     const user = await User.findOne({ email, isActive: true });
-    // Same message for a wrong email or password, so nobody can guess which one is right
+
     const ok =
-      user &&
-      (await bcrypt.compare(String(req.body.password || ""), user.password));
+      (await bcrypt.compare(
+        String(req.body.password || ""),
+        user ? user.password : DUMMY_HASH,
+      )) && !!user;
     if (!ok)
       return res
         .status(401)
-        .json({ success: false, message: "Wrong email or password" });
+        .json({ success: false, message: "Incorrect credentials" });
     res.json({ success: true, token: makeToken(user), user: safeUser(user) });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
@@ -105,12 +104,10 @@ exports.createUser = async (req, res) => {
   try {
     const { firstName, lastName, email, password, role } = req.body;
     if (!password || password.length < 6) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Password must be at least 6 characters",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters",
+      });
     }
     const hashed = await bcrypt.hash(password, 10);
     // Only "owner" or "attendant" are possible. Anything else becomes attendant
@@ -122,6 +119,116 @@ exports.createUser = async (req, res) => {
       role: role === "owner" ? "owner" : "attendant",
     });
     res.status(201).json({ success: true, user: safeUser(user) });
+  } catch (err) {
+    res.status(400).json({ success: false, message: errorMessage(err) });
+  }
+};
+
+// PUT /api/auth/password: a user changes their own password
+exports.changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!newPassword || newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters",
+      });
+    }
+    // req.user was loaded without the password, so load it again
+    const user = await User.findById(req.user._id);
+    const ok = await bcrypt.compare(
+      String(currentPassword || ""),
+      user.password,
+    );
+    // 400, not 401: a 401 would log her out of the app
+    if (!ok)
+      return res.status(400).json({
+        success: false,
+        message: "Your current password is not correct",
+      });
+    user.password = await bcrypt.hash(newPassword, 10);
+    await user.save();
+    res.json({ success: true });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+// PUT /api/auth/users/:id/active: the owner switches a user on or off
+exports.setActive = async (req, res) => {
+  try {
+    // The owner cannot switch off themselves, so there is always one owner who can log in
+    if (String(req.params.id) === String(req.user._id)) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot switch off your own account",
+      });
+    }
+    const user = await User.findByIdAndUpdate(
+      req.params.id,
+      { isActive: !!req.body.isActive },
+      { new: true },
+    );
+    if (!user)
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    res.json({ success: true, user: safeUser(user) });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+// PUT /api/auth/users/:id/password: the owner sets a new password for an attendant who forgot theirs
+exports.resetPassword = async (req, res) => {
+  try {
+    const { newPassword } = req.body;
+    if (!newPassword || newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters",
+      });
+    }
+    const user = await User.findById(req.params.id);
+    if (!user)
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    // Another owner's password cannot be reset from here
+    if (user.role === "owner" && String(user._id) !== String(req.user._id)) {
+      return res.status(403).json({
+        success: false,
+        message: "You cannot reset another owner's password",
+      });
+    }
+    user.password = await bcrypt.hash(newPassword, 10);
+    await user.save();
+    res.json({ success: true });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+exports.updateMe = async (req, res) => {
+  try {
+    const firstName = String(req.body.firstName || "").trim();
+    const lastName = String(req.body.lastName || "").trim();
+    const email = String(req.body.email || "")
+      .toLowerCase()
+      .trim();
+    if (!firstName || !lastName || !email) {
+      return res.status(400).json({
+        success: false,
+        message: "First name, last name and email are required",
+      });
+    }
+    // runValidators checks the email format again. A duplicate email is caught below
+    const user = await User.findByIdAndUpdate(
+      req.user._id,
+      { firstName, lastName, email },
+      { new: true, runValidators: true },
+    );
+    res.json({ success: true, user: safeUser(user) });
   } catch (err) {
     res.status(400).json({ success: false, message: errorMessage(err) });
   }

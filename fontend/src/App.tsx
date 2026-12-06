@@ -10,6 +10,9 @@ import Products from "@/pages/Products";
 import Sell from "@/pages/Sell";
 import StockIn from "@/pages/StockIn";
 import StockTake from "@/pages/StockTake";
+import Reports from "@/pages/Reports";
+import Settings from "@/pages/Settings";
+import Profile from "@/pages/Profile";
 
 function Protected({ children }: { children: ReactNode }) {
   return getToken() ? children : <Navigate to="/login" replace />;
@@ -35,6 +38,9 @@ export default function App() {
           <Route path="/sell" element={<Sell />} />
           <Route path="/stock-in" element={<StockIn />} />
           <Route path="/stock-take" element={<StockTake />} />
+          <Route path="/reports" element={<Reports />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/profile" element={<Profile />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

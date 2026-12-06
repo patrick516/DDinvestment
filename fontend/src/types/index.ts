@@ -27,8 +27,8 @@ export type Product = {
 export type LayoutContext = {
   user: User | null;
   lowCount: number;
+  refreshUser: () => void;
 };
-
 // One saved stock count, as the backend sends it
 export type StockCountRecord = {
   _id: string;
@@ -38,4 +38,71 @@ export type StockCountRecord = {
   difference: number;
   sold: number;
   date: string;
+};
+
+// One item that sold in the chosen period
+export type ReportRow = {
+  productId: string;
+  name: string;
+  size: string;
+  category: string;
+  recorded: number;
+  unrecorded: number;
+  sold: number;
+  revenue: number;
+  cost: number;
+  profit: number;
+  margin: number;
+};
+
+// One item's stock position as of now
+export type StockRow = {
+  productId: string;
+  name: string;
+  size: string;
+  category: string;
+  currentStock: number;
+  bottlesPerCrate: number;
+  lowStockLevel: number;
+  low: boolean;
+  cost: number;
+  value: number;
+  profit: number;
+  sold: number;
+  daysLeft: number | null;
+  status: "out" | "stuck" | "slow" | "fast" | "steady";
+};
+
+// The whole report as the backend sends it
+export type ReportSummary = {
+  from: string;
+  to: string;
+  totals: {
+    sold: number;
+    recorded: number;
+    unrecorded: number;
+    revenue: number;
+    cost: number;
+    profit: number;
+    margin: number;
+  };
+  previous: {
+    revenue: number;
+    profit: number;
+    revenueChange: number | null;
+    profitChange: number | null;
+  };
+  rows: ReportRow[];
+  best: ReportRow[];
+  slow: StockRow[];
+  stock: {
+    totals: {
+      items: number;
+      pieces: number;
+      cost: number;
+      value: number;
+      profit: number;
+    };
+    data: StockRow[];
+  };
 };

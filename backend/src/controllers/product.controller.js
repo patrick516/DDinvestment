@@ -17,7 +17,11 @@ exports.createProduct = async (req, res) => {
     const data = { ...req.body };
     // An empty barcode must not be saved, or two drinks would clash
     if (!data.barcode) delete data.barcode;
-    if (req.file) data.image = "/uploads/" + req.file.filename;
+    if (
+      data.image &&
+      !String(data.image).startsWith("https://res.cloudinary.com/")
+    )
+      delete data.image;
     const product = await Product.create(data);
     res.status(201).json({ success: true, data: product });
   } catch (err) {
@@ -54,7 +58,11 @@ exports.updateProduct = async (req, res) => {
   try {
     const data = { ...req.body };
     if (!data.barcode) delete data.barcode;
-    if (req.file) data.image = "/uploads/" + req.file.filename;
+    if (
+      data.image &&
+      !String(data.image).startsWith("https://res.cloudinary.com/")
+    )
+      delete data.image;
     const product = await Product.findByIdAndUpdate(req.params.id, data, {
       new: true,
       runValidators: true,

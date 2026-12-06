@@ -9,8 +9,13 @@ export const setToken = (token: string) =>
   localStorage.setItem(TOKEN_KEY, token);
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 
-// Turns a stored photo path like "/uploads/abc.jpg" into a full address for an <img> tag
-export const imageUrl = (path?: string) => (path ? API_URL + path : "");
+export const imageUrl = (path?: string) => {
+  if (!path) return "";
+  // A Cloudinary photo is a full address. Ask for a smaller, lighter copy so it loads fast on phones
+  if (path.includes("res.cloudinary.com"))
+    return path.replace("/upload/", "/upload/f_auto,q_auto,w_600/");
+  return API_URL + path;
+};
 
 // Calls the backend. T is the type of the answer we expect
 export async function api<T>(
@@ -41,4 +46,22 @@ export async function api<T>(
 
   if (!res.ok) throw new Error(data.message || "Something went wrong");
   return data as T;
+}
+
+export async function apiBlob(path: string): Promise<Blob> {
+  const token = getToken();
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/api${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  } catch {
+    throw new Error("No connection. Please check your internet.");
+  }
+  // On an error the backend sends a JSON message instead of a file
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || "Could not create the report");
+  }
+  return res.blob();
 }

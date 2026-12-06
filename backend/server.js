@@ -12,11 +12,11 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(cors());
 app.use(morgan("dev"));
 app.use(express.json());
-app.use("/uploads", express.static("uploads"));
 
 app.use("/api/auth", require("./src/routes/auth.routes"));
 app.use("/api/products", protect, require("./src/routes/product.routes"));
 app.use("/api/sales", protect, require("./src/routes/sale.routes"));
+app.use("/api/uploads", protect, require("./src/routes/upload.routes"));
 app.use("/api/stock-in", protect, require("./src/routes/stockIn.routes"));
 app.use("/api/stock-count", protect, require("./src/routes/stockCount.routes"));
 app.use(

@@ -64,13 +64,13 @@ export default function Layout() {
   const [user, setUser] = useState<User | null>(null);
   const [lowCount, setLowCount] = useState(0);
 
-  // Ask the backend who is logged in, once
-  useEffect(() => {
+  const refreshUser = () =>
     api<{ user: User }>("/auth/me")
       .then((r) => setUser(r.user))
       .catch(() => {});
+  useEffect(() => {
+    refreshUser();
   }, []);
-
   // Check low stock on every page change, so the badge is always up to date
   useEffect(() => {
     api<{ count: number }>("/products/low-stock")
@@ -197,9 +197,8 @@ export default function Layout() {
           </div>
         </header>
 
-        {/* The page itself. pb-28 keeps its end clear of the phone's bottom bar */}
         <main className="mx-auto max-w-7xl p-4 pb-28 lg:p-8">
-          <Outlet context={{ user, lowCount }} />
+          <Outlet context={{ user, lowCount, refreshUser }} />
         </main>
       </div>
 
