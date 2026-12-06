@@ -126,7 +126,8 @@ export default function StockTake() {
                   {p.name} {p.size}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  System says {crateText(p.currentStock, p.bottlesPerCrate)}
+                  System says {crateText(p.currentStock, p.bottlesPerCrate)} (
+                  {p.currentStock} pcs)
                 </p>
               </div>
               {c ? (

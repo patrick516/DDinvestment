@@ -82,7 +82,8 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
               {product.name} {product.size}
             </p>
             <p className="text-sm text-muted-foreground">
-              System says: {crateText(product.currentStock, per)}
+              System says: {crateText(product.currentStock, per)} (
+              {product.currentStock} pcs)
             </p>
           </div>
           <button
