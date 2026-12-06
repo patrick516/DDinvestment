@@ -9,7 +9,30 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-app.use(cors());
+// Read allowed origins from .env (comma separated) and clean them up
+const allowedOrigins = (process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/$/, ""))
+  .filter(Boolean);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    // Allow requests with no origin (Postman, curl, server-to-server, health checks)
+    if (!origin) return callback(null, true);
+
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    return callback(new Error(`CORS blocked origin: ${origin}`));
+  },
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  credentials: true,
+  maxAge: 86400,
+};
+
+app.use(cors(corsOptions));
 app.use(morgan("dev"));
 app.use(express.json());
 
@@ -34,12 +57,13 @@ app.use((req, res) => {
   res.status(404).json({ success: false, message: "Route not found" });
 });
 
-// Catch any error thrown in the app and answer with a clean message
 app.use((err, req, res, next) => {
   console.error("Server error:", err);
-  res.status(err.status || 500).json({ success: false, message: err.message });
+  const status = err.message?.startsWith("CORS blocked")
+    ? 403
+    : err.status || 500;
+  res.status(status).json({ success: false, message: err.message });
 });
-
 // First connect to the database, and only then start the server
 connectDB().then(() => {
   app.listen(PORT, () => {
