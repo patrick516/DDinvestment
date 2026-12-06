@@ -84,7 +84,7 @@ export default function Home() {
             to={t.to}
             className="glass flex flex-col gap-3 p-5 transition active:scale-95"
           >
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md shadow-primary/30">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <t.icon size={28} />
             </div>
             <div>

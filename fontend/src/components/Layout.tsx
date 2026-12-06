@@ -215,7 +215,7 @@ export default function Layout() {
               <>
                 {/* The active tab gets a gold pill behind its icon */}
                 <span
-                  className={`flex h-8 w-14 items-center justify-center rounded-full transition ${isActive ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                  className={`flex h-8 w-14 items-center justify-center rounded-full transition ${isActive ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}
                 >
                   <item.icon size={20} />
                 </span>

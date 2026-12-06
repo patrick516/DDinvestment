@@ -28,7 +28,7 @@ export function BestSellers({ rows }: { rows: ReportRow[] }) {
         <div key={r.productId} className="space-y-1">
           <div className="flex items-center justify-between gap-2 text-sm">
             <span className="flex min-w-0 items-center gap-2 font-medium">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
                 {i + 1}
               </span>
               <span className="truncate">
@@ -39,7 +39,7 @@ export function BestSellers({ rows }: { rows: ReportRow[] }) {
           </div>
           <div className="h-2.5 overflow-hidden rounded-full bg-secondary">
             <div
-              className="h-full rounded-full bg-primary"
+              className="h-full rounded-full bg-primary/60"
               style={{ width: `${(r.sold / top) * 100}%` }}
             />
           </div>

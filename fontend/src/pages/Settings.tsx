@@ -112,7 +112,7 @@ export default function Settings() {
             className={`glass flex flex-wrap items-center gap-3 p-4 ${u.isActive ? "" : "opacity-60"}`}
           >
             <span
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full font-bold ${u.isActive ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground"}`}
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full font-bold ${u.isActive ? "bg-primary/15 text-primary" : "bg-secondary text-muted-foreground"}`}
             >
               {u.firstName[0]}
               {u.lastName[0]}

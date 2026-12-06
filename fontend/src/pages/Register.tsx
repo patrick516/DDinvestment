@@ -113,7 +113,7 @@ export default function Register() {
         className="glass w-full max-w-md space-y-3.5 p-5 sm:p-7"
       >
         <header className="space-y-2 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-primary text-primary-foreground shadow-md shadow-primary/30">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-primary/10">
             <Logo size={56} className="mx-auto" />
           </div>
           <div>

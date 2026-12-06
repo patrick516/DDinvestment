@@ -176,7 +176,7 @@ export default function Profile() {
     // On a big screen: a small summary card on the left, the editing area on the right
     <div className="mx-auto max-w-4xl space-y-5 lg:grid lg:grid-cols-[280px_1fr] lg:items-start lg:gap-6 lg:space-y-0">
       <aside className="glass flex items-center gap-4 p-5 lg:flex-col lg:text-center">
-        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary text-2xl font-bold text-primary-foreground lg:h-24 lg:w-24 lg:text-4xl">
+        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary/15 text-2xl font-bold text-primary lg:h-24 lg:w-24 lg:text-4xl">
           {user.firstName[0]}
           {user.lastName[0]}
         </span>

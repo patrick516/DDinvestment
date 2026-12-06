@@ -83,7 +83,7 @@ export default function StockTake() {
         </div>
         <div className="h-3 overflow-hidden rounded-full bg-secondary">
           <div
-            className="h-full rounded-full bg-primary transition-all"
+            className="h-full rounded-full bg-primary/60 transition-all"
             style={{ width: `${pct}%` }}
           />
         </div>
