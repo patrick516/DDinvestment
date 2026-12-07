@@ -4,5 +4,7 @@ const c = require("../controllers/report.controller");
 
 router.get("/summary", c.getSummary);
 router.get("/pdf", c.getPdf);
+router.post("/save-day", c.saveDay);
+router.get("/saved", c.listSaved);
 
 module.exports = router;

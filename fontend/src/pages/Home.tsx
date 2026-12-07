@@ -5,77 +5,145 @@ import {
   Boxes,
   ClipboardCheck,
   PackagePlus,
-  TrendingUp,
   ShoppingCart,
+  TrendingUp,
   Undo2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { money } from "@/lib/format";
-import type { LayoutContext, LossSummary } from "@/types";
+import type { Dashboard, LayoutContext, LossSummary } from "@/types";
+import BarChart, { type Bar } from "@/components/BarChart";
+import {
+  MostSold,
+  RecentSales,
+  StockPanel,
+} from "@/components/DashboardPanels";
+import MorningBrief from "@/components/MorningBrief";
+import TodayCard from "@/components/TodayCard";
 
-// The big tiles. ownerOnly ones are hidden from attendants
+// The quick buttons. ownerOnly ones are hidden from attendants
 const tiles = [
-  {
-    to: "/sell",
-    label: "Sell",
-    hint: "Record a sale",
-    icon: ShoppingCart,
-    ownerOnly: false,
-  },
-  {
-    to: "/stock-in",
-    label: "Stock In",
-    hint: "New delivery",
-    icon: PackagePlus,
-    ownerOnly: false,
-  },
+  { to: "/sell", label: "Sell", icon: ShoppingCart, ownerOnly: false },
+  { to: "/stock-in", label: "Stock In", icon: PackagePlus, ownerOnly: false },
   {
     to: "/stock-take",
     label: "Stock Take",
-    hint: "Count the shelf",
     icon: ClipboardCheck,
     ownerOnly: false,
   },
-  {
-    to: "/products",
-    label: "Products",
-    hint: "Items and prices",
-    icon: Boxes,
-    ownerOnly: false,
-  },
-  {
-    to: "/reports",
-    label: "Reports",
-    hint: "Sales and profit",
-    icon: TrendingUp,
-    ownerOnly: true,
-  },
+  { to: "/products", label: "Products", icon: Boxes, ownerOnly: false },
+  { to: "/reports", label: "Reports", icon: TrendingUp, ownerOnly: true },
 ];
 
-export default function Home() {
-  // The layout already knows who is logged in and how many items are low
-  const { user, lowCount } = useOutletContext<LayoutContext>();
-  const visible = tiles.filter((t) => !t.ownerOnly || user?.role === "owner");
+// 6 becomes "6a", 13 becomes "1p"
+const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
 
-  // Cuánto queda por recuperar de lo que faltó en el estante
+export default function Home() {
+  const { user, lowCount } = useOutletContext<LayoutContext>();
+  const owner = user?.role === "owner";
+  const visible = tiles.filter((t) => !t.ownerOnly || owner);
+
+  const [d, setD] = useState<Dashboard | null>(null);
+  const [error, setError] = useState("");
+  // How much is still owed back to the shop from missing stock
   const [owed, setOwed] = useState(0);
+
+  const load = () =>
+    api<Dashboard>("/dashboard")
+      .then((r) => {
+        setD(r);
+        setError("");
+      })
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : "Something went wrong"),
+      );
+
+  // Load now, then again every 30 seconds while the page is open, so the numbers are live
   useEffect(() => {
-    if (user?.role !== "owner") return;
+    load();
+    const timer = setInterval(load, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!owner) return;
     api<LossSummary>("/losses")
-      .then((d) => setOwed(d.totals.open))
+      .then((r) => setOwed(r.totals.open))
       .catch(() => setOwed(0));
-  }, [user?.role]);
+  }, [owner]);
+
+  const hour = new Date().getHours();
+  const hello =
+    hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+
+  // Bars for the day: one per open hour, plus one for anything after closing
+  const hourBars: Bar[] = [];
+  if (d?.hours) {
+    const byHour = new Map(d.hours.map((h) => [h.hour, h.revenue]));
+    const nowHour = new Date(d.now).getHours();
+    for (let h = d.openHour; h < d.closeHour; h++) {
+      hourBars.push({
+        label: hourLabel(h),
+        value: byHour.get(h) ?? 0,
+        tip: `${hourLabel(h)}: ${money(byHour.get(h) ?? 0)}`,
+        highlight: h === nowHour,
+      });
+    }
+    const late = d.hours
+      .filter((h) => h.hour < d.openHour || h.hour >= d.closeHour)
+      .reduce((s, h) => s + h.revenue, 0);
+    if (late > 0)
+      hourBars.push({
+        label: "late",
+        value: late,
+        tip: `After closing: ${money(late)}`,
+      });
+  }
+  // Bars for the last 7 days, today on the right
+  const weekBars: Bar[] = (d?.week ?? []).map((w, i, all) => ({
+    label: new Date(`${w.day}T12:00:00`).toLocaleDateString("en-GB", {
+      weekday: "short",
+    }),
+    value: w.revenue,
+    tip: `${w.day}: ${money(w.revenue)} received, ${money(w.profit)} profit`,
+    highlight: i === all.length - 1,
+  }));
+  const weekRevenue = (d?.week ?? []).reduce((s, w) => s + w.revenue, 0);
+  const weekProfit = (d?.week ?? []).reduce((s, w) => s + w.profit, 0);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">
-          Hello, {user ? user.firstName : "..."}
-        </h1>
-        <p className="text-muted-foreground">What would you like to do?</p>
+    <div className="space-y-5">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">
+            {hello}
+            {user ? `, ${user.firstName}` : ""}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Here is how the shop is doing
+          </p>
+        </div>
+        {d && (
+          <p className="text-xs text-muted-foreground">
+            Updated{" "}
+            {new Date(d.now).toLocaleTimeString("en-GB", {
+              hour: "numeric",
+              minute: "2-digit",
+              hour12: true,
+            })}
+          </p>
+        )}
       </div>
 
-      {/* A red strip that opens the low stock list, shown only when something is low */}
+      {error && (
+        <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+          {d ? "Could not refresh. Showing the last numbers. " : ""}
+          {error}
+        </p>
+      )}
+
+      {owner && d?.brief && <MorningBrief brief={d.brief} onSaved={load} />}
+
       {lowCount > 0 && (
         <Link
           to="/low-stock"
@@ -88,8 +156,6 @@ export default function Home() {
           </span>
         </Link>
       )}
-
-      {/* Un aviso con lo que todavía le deben a la tienda, solo del dueño */}
       {owed > 0 && (
         <Link
           to="/recovery"
@@ -103,24 +169,65 @@ export default function Home() {
         </Link>
       )}
 
-      {/* Two tiles per row on a phone, four on desktop */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {d && <TodayCard d={d} />}
+
+      {/* Compact quick buttons: one row, so the numbers stay near the top */}
+      <section
+        className={`grid gap-2 ${visible.length > 4 ? "grid-cols-5" : "grid-cols-4"}`}
+      >
         {visible.map((t) => (
           <Link
             key={t.to}
             to={t.to}
-            className="glass flex flex-col gap-3 p-5 transition active:scale-95"
+            className="glass flex flex-col items-center gap-2 !rounded-2xl p-3 text-center transition active:scale-95"
           >
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-              <t.icon size={28} />
-            </div>
-            <div>
-              <p className="text-lg font-bold">{t.label}</p>
-              <p className="text-sm text-muted-foreground">{t.hint}</p>
-            </div>
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <t.icon size={22} />
+            </span>
+            <span className="text-xs font-semibold leading-tight">
+              {t.label}
+            </span>
           </Link>
         ))}
       </section>
+
+      {d && owner && (
+        <section className="glass space-y-3 p-4">
+          <div>
+            <h2 className="text-lg font-bold">Sales by hour</h2>
+            <p className="text-xs text-muted-foreground">
+              Money received each hour today. The gold bar is now.
+            </p>
+          </div>
+          <BarChart bars={hourBars} />
+        </section>
+      )}
+
+      {d && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <MostSold rows={d.best} />
+          {owner ? (
+            <RecentSales rows={d.recent ?? []} />
+          ) : (
+            <StockPanel s={d.stock} owner={false} />
+          )}
+        </div>
+      )}
+
+      {d && owner && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <StockPanel s={d.stock} owner />
+          <section className="glass space-y-3 p-4">
+            <div>
+              <h2 className="text-lg font-bold">Last 7 days</h2>
+              <p className="text-xs text-muted-foreground">
+                {money(weekRevenue)} received · {money(weekProfit)} profit
+              </p>
+            </div>
+            <BarChart bars={weekBars} />
+          </section>
+        </div>
+      )}
     </div>
   );
 }

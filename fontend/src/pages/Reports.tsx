@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { Download, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
+import {
+  Download,
+  TrendingDown,
+  TrendingUp,
+  TriangleAlert,
+} from "lucide-react";
 import { api, apiBlob } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { LayoutContext, Product, ReportSummary } from "@/types";
@@ -12,6 +17,7 @@ import {
   SlowMovers,
   StockByItem,
 } from "@/components/ReportLists";
+import SavedReports, { ReportTabs } from "@/components/SavedReports";
 
 // The period buttons. key is what the backend understands
 const periods = [
@@ -42,6 +48,7 @@ export default function Reports() {
   const [tab, setTab] = useState<"sales" | "stock">("sales");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<"analysis" | "saved">("analysis");
 
   const onError = (err: unknown) =>
     setError(err instanceof Error ? err.message : "Something went wrong");
@@ -118,8 +125,19 @@ export default function Reports() {
         ? "text-emerald-700"
         : "text-red-700";
 
+  // The saved daily reports have their own list
+  if (view === "saved") {
+    return (
+      <div className="space-y-5">
+        <ReportTabs view={view} onChange={setView} />
+        <SavedReports />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
+      <ReportTabs view={view} onChange={setView} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Reports</h1>

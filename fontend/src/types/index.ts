@@ -109,7 +109,12 @@ export type RecoveryPlan = {
 
 // El libro completo tal como lo devuelve el servidor
 export type LossSummary = {
-  totals: { open: number; recovered: number; closed: number; openCount: number };
+  totals: {
+    open: number;
+    recovered: number;
+    closed: number;
+    openCount: number;
+  };
   entries: LossEntry[];
   plans: RecoveryPlan[];
 };
@@ -147,4 +152,91 @@ export type ReportSummary = {
     };
     data: StockRow[];
   };
+};
+
+// ---- Dashboard ----
+export type DashBest = {
+  productId: string;
+  name: string;
+  size: string;
+  image?: string;
+  pieces: number;
+  revenue: number;
+};
+
+export type DashLow = {
+  productId: string;
+  name: string;
+  size: string;
+  image?: string;
+  currentStock: number;
+  lowStockLevel: number;
+};
+
+// Yesterday's business day (6 AM to 6 AM), offered to the owner as a report
+export type DashBrief = {
+  day: string;
+  revenue: number;
+  cost: number;
+  profit: number;
+  missingCost: number;
+  pieces: number;
+  hasActivity: boolean;
+  saved: { url: string; at: string } | null;
+};
+
+// What the dashboard endpoint sends. Attendants get a shorter version
+export type Dashboard = {
+  role: "owner" | "attendant";
+  now: string;
+  open: boolean;
+  openHour: number;
+  closeHour: number;
+  today: {
+    revenue: number;
+    pieces: number;
+    sales: number;
+    cost?: number;
+    profit?: number;
+    missingCost?: number;
+    margin?: number;
+    revenueVsYesterday?: number | null;
+    yesterdaySoFar?: { revenue: number; profit: number };
+  };
+  hours?: { hour: number; revenue: number; pieces: number }[];
+  best: DashBest[];
+  recent?: {
+    time: string;
+    by: string;
+    total: number;
+    items: { name: string; qty: number }[];
+  }[];
+  week?: { day: string; revenue: number; profit: number }[];
+  stock: {
+    items?: number;
+    pieces?: number;
+    cost?: number;
+    value?: number;
+    profit?: number;
+    low: number;
+    out: number;
+    lowList: DashLow[];
+    stuckCost?: number;
+    stuckItems?: number;
+  };
+  brief?: DashBrief;
+};
+
+// A daily report saved on Cloudinary
+export type SavedReport = {
+  _id: string;
+  day: string;
+  title: string;
+  revenue: number;
+  cost: number;
+  profit: number;
+  missingCost: number;
+  pieces: number;
+  url: string;
+  createdAt: string;
 };

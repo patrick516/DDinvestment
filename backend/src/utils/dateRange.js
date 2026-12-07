@@ -2,6 +2,12 @@ const getRange = (query) => {
   const now = new Date();
   let from;
   let to = now;
+  if (query.fromTs) {
+    return {
+      from: new Date(query.fromTs),
+      to: query.toTs ? new Date(query.toTs) : now,
+    };
+  }
 
   if (query.from) {
     from = new Date(query.from);

@@ -1,0 +1,74 @@
+import { TrendingDown, TrendingUp } from "lucide-react";
+import { money } from "@/lib/format";
+import type { Dashboard } from "@/types";
+import MiniStat from "@/components/MiniStat";
+
+// 6 becomes "6:00 AM", 20 becomes "8:00 PM"
+const hourText = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? "AM" : "PM"}`;
+
+// The big live card: what the shop has made so far today
+export default function TodayCard({ d }: { d: Dashboard }) {
+  const t = d.today;
+  const owner = d.role === "owner";
+  const profit = t.profit ?? 0;
+  const missing = t.missingCost ?? 0;
+  const change = t.revenueVsYesterday ?? null;
+  // Colour the profit only when something has happened today
+  const active = t.revenue > 0 || missing > 0;
+
+  return (
+    <section className="space-y-4 rounded-3xl border border-white/70 bg-gradient-to-br from-amber-50 to-white p-5 shadow-lg shadow-amber-900/5">
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          {/* The dot pulses while the shop is open */}
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${d.open ? "animate-pulse bg-emerald-500" : "bg-slate-400"}`}
+          />
+          {d.open ? "Shop open" : "Shop closed"}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {d.open
+            ? `Closes ${hourText(d.closeHour)}`
+            : `Opens ${hourText(d.openHour)}`}
+        </span>
+      </div>
+
+      <div>
+        <p className="text-sm text-muted-foreground">Money received today</p>
+        <p className="text-4xl font-bold">{money(t.revenue)}</p>
+        {owner && t.yesterdaySoFar && (
+          <p
+            className={`mt-1 flex items-center gap-1 text-sm font-medium ${change === null ? "text-muted-foreground" : change >= 0 ? "text-emerald-700" : "text-red-700"}`}
+          >
+            {change !== null &&
+              (change >= 0 ? (
+                <TrendingUp size={16} />
+              ) : (
+                <TrendingDown size={16} />
+              ))}
+            {change !== null
+              ? `${Math.abs(change)}% ${change >= 0 ? "more" : "less"} than yesterday by this time`
+              : `Yesterday by this time: ${money(t.yesterdaySoFar.revenue)}`}
+          </p>
+        )}
+      </div>
+
+      {/* Owners see cost and profit as well. Attendants only see pieces and sales */}
+      <div
+        className={`grid gap-2 ${owner ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2"}`}
+      >
+        {owner && <MiniStat label="Cost of sales" value={money(t.cost ?? 0)} />}
+        {owner && (
+          <MiniStat
+            label={profit < 0 ? "Loss" : "Profit"}
+            value={money(Math.abs(profit))}
+            tone={!active ? "plain" : profit < 0 ? "bad" : "good"}
+            sub={missing > 0 ? `after ${money(missing)} missing` : undefined}
+          />
+        )}
+        <MiniStat label="Pieces sold" value={t.pieces.toLocaleString()} />
+        <MiniStat label="Sales made" value={t.sales.toLocaleString()} />
+      </div>
+    </section>
+  );
+}

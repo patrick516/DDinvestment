@@ -233,3 +233,5 @@ exports.buildSummary = async (query) => {
     stock: { totals: stockTotals, data: stockRows },
   };
 };
+exports.collect = collect;
+exports.sumUp = sumUp;

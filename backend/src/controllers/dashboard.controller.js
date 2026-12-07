@@ -1,0 +1,251 @@
+const Sale = require("../models/Sale");
+const Product = require("../models/Product");
+const Report = require("../models/Report");
+const { collect, sumUp } = require("../utils/reportData");
+const {
+  OPEN_HOUR,
+  CLOSE_HOUR,
+  dayStartFor,
+  addDays,
+  dayKey,
+  isOpen,
+} = require("../utils/shopTime");
+
+// The shop's clock, for grouping sales by hour
+const TZ = "Africa/Blantyre";
+// How much a number changed compared with before, in percent. null when there is nothing to compare with
+const pctChange = (now, before) =>
+  before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null;
+// Totals for a stretch of time, worked out exactly like the Reports screen
+const totalsFor = async (from, to) => sumUp(await collect(from, to));
+
+// GET /api/dashboard: the overview. Owners see everything, attendants a short version
+exports.getDashboard = async (req, res) => {
+  try {
+    const owner = req.user.role === "owner";
+    const now = new Date();
+    // The business day runs from 6 AM to 6 AM, so a late sale still counts for its own day
+    const start = dayStartFor(now);
+    const today = { date: { $gte: start, $lte: now } };
+
+    const [
+      week,
+      yesterdaySoFar,
+      hourRows,
+      topRows,
+      batches,
+      recentRows,
+      soldMonth,
+      products,
+      saved,
+    ] = await Promise.all([
+      // Day 0 is today so far, day 1 is yesterday, and so on back 7 days
+      Promise.all(
+        [0, 1, 2, 3, 4, 5, 6].map((i) =>
+          totalsFor(
+            addDays(start, -i),
+            i === 0 ? now : new Date(addDays(start, -i + 1).getTime() - 1),
+          ),
+        ),
+      ),
+      // Yesterday up to this same time, for a fair comparison with the day so far
+      totalsFor(addDays(start, -1), addDays(now, -1)),
+      // Money per hour of the day, in shop time
+      Sale.aggregate([
+        { $match: today },
+        {
+          $group: {
+            _id: { $hour: { date: "$date", timezone: TZ } },
+            revenue: { $sum: "$total" },
+            pieces: { $sum: "$quantity" },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ]),
+      // The 5 items sold most today
+      Sale.aggregate([
+        { $match: today },
+        {
+          $group: {
+            _id: "$product",
+            pieces: { $sum: "$quantity" },
+            revenue: { $sum: "$total" },
+          },
+        },
+        { $sort: { pieces: -1 } },
+        { $limit: 5 },
+      ]),
+      // One id per checkout today, so we can count the sales
+      Sale.distinct("batch", today),
+      // The latest sale lines, who made them (owners only)
+      owner
+        ? Sale.find(today)
+            .sort({ date: -1 })
+            .limit(40)
+            .populate("product", "name size")
+            .populate("soldBy", "firstName")
+        : Promise.resolve([]),
+      // Items that sold in the last 30 days
+      Sale.distinct("product", { date: { $gte: addDays(now, -30) } }),
+      Product.find({ isActive: true }).select(
+        "name size image currentStock costPrice sellingPrice lowStockLevel",
+      ),
+      // Was the last finished day already saved as a report?
+      Report.findOne({ kind: "daily", day: dayKey(addDays(start, -1)) }).select(
+        "url createdAt",
+      ),
+    ]);
+
+    const t = week[0];
+    const y = week[1];
+    const byId = new Map(products.map((p) => [String(p._id), p]));
+
+    // Most sold today, with names and photos
+    const best = topRows.map((r) => {
+      const p = byId.get(String(r._id));
+      return {
+        productId: String(r._id),
+        name: p ? p.name : "Removed item",
+        size: p ? p.size : "",
+        image: p ? p.image : undefined,
+        pieces: r.pieces,
+        revenue: r.revenue,
+      };
+    });
+
+    // The stock position, and the money stuck in items that did not sell for 30 days
+    const soldRecently = new Set(soldMonth.map(String));
+    const stock = {
+      items: products.length,
+      pieces: 0,
+      cost: 0,
+      value: 0,
+      profit: 0,
+      low: 0,
+      out: 0,
+      lowList: [],
+      stuckCost: 0,
+      stuckItems: 0,
+    };
+    for (const p of products) {
+      const cost = p.currentStock * p.costPrice;
+      stock.pieces += p.currentStock;
+      stock.cost += cost;
+      stock.value += p.currentStock * p.sellingPrice;
+      if (p.currentStock === 0) stock.out += 1;
+      if (p.currentStock <= p.lowStockLevel) {
+        stock.low += 1;
+        stock.lowList.push({
+          productId: String(p._id),
+          name: p.name,
+          size: p.size,
+          image: p.image,
+          currentStock: p.currentStock,
+          lowStockLevel: p.lowStockLevel,
+        });
+      }
+      if (p.currentStock > 0 && !soldRecently.has(String(p._id))) {
+        stock.stuckCost += cost;
+        stock.stuckItems += 1;
+      }
+    }
+    stock.profit = stock.value - stock.cost;
+    // The emptiest 5 first
+    stock.lowList = stock.lowList
+      .sort((a, b) => a.currentStock - b.currentStock)
+      .slice(0, 5);
+
+    const base = {
+      success: true,
+      now,
+      open: isOpen(now),
+      openHour: OPEN_HOUR,
+      closeHour: CLOSE_HOUR,
+    };
+
+    // Attendants: no costs, no profit, no stock value
+    if (!owner) {
+      return res.json({
+        ...base,
+        role: "attendant",
+        today: {
+          revenue: t.revenue,
+          pieces: t.recorded,
+          sales: batches.length,
+        },
+        best,
+        stock: { low: stock.low, out: stock.out, lowList: stock.lowList },
+      });
+    }
+
+    // Join the sale lines of one checkout into one entry, newest first
+    const checkouts = new Map();
+    for (const s of recentRows) {
+      const id = String(s.batch);
+      if (!checkouts.has(id))
+        checkouts.set(id, {
+          time: s.date,
+          by: s.soldBy ? s.soldBy.firstName : "",
+          total: 0,
+          items: [],
+        });
+      const c = checkouts.get(id);
+      c.total += s.total;
+      c.items.push({
+        name: s.product
+          ? `${s.product.name} ${s.product.size}`.trim()
+          : "Removed item",
+        qty: s.quantity,
+      });
+    }
+
+    res.json({
+      ...base,
+      role: "owner",
+      dayStart: start,
+      today: {
+        revenue: t.revenue,
+        cost: t.cost,
+        profit: t.profit,
+        missingCost: t.missingCost,
+        margin: t.margin,
+        pieces: t.recorded,
+        sales: batches.length,
+        revenueVsYesterday: pctChange(t.revenue, yesterdaySoFar.revenue),
+        yesterdaySoFar: {
+          revenue: yesterdaySoFar.revenue,
+          profit: yesterdaySoFar.profit,
+        },
+      },
+      hours: hourRows.map((h) => ({
+        hour: h._id,
+        revenue: h.revenue,
+        pieces: h.pieces,
+      })),
+      best,
+      recent: [...checkouts.values()].slice(0, 8),
+      // Oldest day first, today last
+      week: week
+        .map((d, i) => ({
+          day: dayKey(addDays(start, -i)),
+          revenue: d.revenue,
+          profit: d.profit,
+        }))
+        .reverse(),
+      stock,
+      // The last finished business day, offered to the owner each morning
+      brief: {
+        day: dayKey(addDays(start, -1)),
+        revenue: y.revenue,
+        cost: y.cost,
+        profit: y.profit,
+        missingCost: y.missingCost,
+        pieces: y.recorded,
+        hasActivity: y.revenue > 0 || y.missingCost > 0,
+        saved: saved ? { url: saved.url, at: saved.createdAt } : null,
+      },
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
