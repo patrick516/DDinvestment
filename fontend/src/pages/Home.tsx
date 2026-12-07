@@ -83,7 +83,8 @@ export default function Home() {
     const nowHour = new Date(d.now).getHours();
     for (let h = d.openHour; h < d.closeHour; h++) {
       hourBars.push({
-        label: hourLabel(h),
+        // 24-hour numbers are short enough for 17 bars on a phone
+        label: String(h),
         value: byHour.get(h) ?? 0,
         tip: `${hourLabel(h)}: ${money(byHour.get(h) ?? 0)}`,
         highlight: h === nowHour,
@@ -94,9 +95,9 @@ export default function Home() {
       .reduce((s, h) => s + h.revenue, 0);
     if (late > 0)
       hourBars.push({
-        label: "late",
+        label: "off",
         value: late,
-        tip: `After closing: ${money(late)}`,
+        tip: `Outside opening hours: ${money(late)}`,
       });
   }
   // Bars for the last 7 days, today on the right
@@ -196,7 +197,8 @@ export default function Home() {
           <div>
             <h2 className="text-lg font-bold">Sales by hour</h2>
             <p className="text-xs text-muted-foreground">
-              Money received each hour today. The gold bar is now.
+              Money received each hour today (24-hour clock). The gold bar is
+              now.
             </p>
           </div>
           <BarChart bars={hourBars} />

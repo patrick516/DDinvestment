@@ -28,8 +28,7 @@ export default function MorningBrief({ brief, onSaved }: Props) {
     month: "long",
   });
 
-  // Already saved: a small confirmation with a link to the PDF
-  if (brief.saved) {
+  if (brief.saved && !brief.saved.outdated) {
     return (
       <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
         <CircleCheck size={20} className="shrink-0" />
@@ -71,7 +70,9 @@ export default function MorningBrief({ brief, onSaved }: Props) {
           <Sun size={22} />
         </span>
         <div>
-          <h2 className="text-lg font-bold">Yesterday at a glance</h2>
+          <h2 className="text-lg font-bold">
+            {brief.closing ? "Closing the day" : "Yesterday at a glance"}
+          </h2>
           <p className="text-sm text-muted-foreground">{label}, 6 AM to 6 AM</p>
         </div>
       </div>
@@ -94,9 +95,15 @@ export default function MorningBrief({ brief, onSaved }: Props) {
           {error}
         </p>
       )}
+      {brief.saved && (
+        <p className="rounded-xl bg-amber-100 p-3 text-sm font-medium text-amber-900">
+          The numbers changed after you saved this report. Save it again to
+          update the file.
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <BigButton loading={busy} onClick={save} className="!text-base">
-          Save as report
+          {brief.saved ? "Save again" : "Save as report"}
         </BigButton>
         <BigButton
           variant="soft"

@@ -1,4 +1,5 @@
-import { TrendingDown, TrendingUp } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ClipboardCheck, TrendingDown, TrendingUp } from "lucide-react";
 import { money } from "@/lib/format";
 import type { Dashboard } from "@/types";
 import MiniStat from "@/components/MiniStat";
@@ -22,9 +23,13 @@ export default function TodayCard({ d }: { d: Dashboard }) {
         <span className="flex items-center gap-2 text-sm font-semibold">
           {/* The dot pulses while the shop is open */}
           <span
-            className={`h-2.5 w-2.5 rounded-full ${d.open ? "animate-pulse bg-emerald-500" : "bg-slate-400"}`}
+            className={`h-2.5 w-2.5 rounded-full ${d.open ? "animate-pulse bg-emerald-500" : d.reconciling ? "bg-amber-500" : "bg-slate-400"}`}
           />
-          {d.open ? "Shop open" : "Shop closed"}
+          {d.open
+            ? "Shop open"
+            : d.reconciling
+              ? "Reconciliation hour"
+              : "Shop closed"}
         </span>
         <span className="text-xs text-muted-foreground">
           {d.open
@@ -32,9 +37,27 @@ export default function TodayCard({ d }: { d: Dashboard }) {
             : `Opens ${hourText(d.openHour)}`}
         </span>
       </div>
+      {/* The hour before the day restarts: count the shelf, check the numbers, save the report */}
+      {d.reconciling && (
+        <Link
+          to="/stock-take"
+          className="flex items-center gap-3 rounded-2xl bg-amber-100 p-3 text-sm font-medium text-amber-900"
+        >
+          <ClipboardCheck size={20} className="shrink-0" />
+          <span className="flex-1">
+            Count the shelf now, then save today's report. The day closes at 6
+            AM.
+          </span>
+          <span className="font-semibold underline">Start stock take</span>
+        </Link>
+      )}
 
       <div>
-        <p className="text-sm text-muted-foreground">Money received today</p>
+        <p className="text-sm text-muted-foreground">
+          {d.reconciling
+            ? "Money received (closing day)"
+            : "Money received today"}
+        </p>
         <p className="text-4xl font-bold">{money(t.revenue)}</p>
         {owner && t.yesterdaySoFar && (
           <p

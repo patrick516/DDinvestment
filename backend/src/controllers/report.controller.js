@@ -3,7 +3,7 @@ const PDFDocument = require("pdfkit");
 const { buildSummary } = require("../utils/reportData");
 const drawReport = require("../utils/reportPdf");
 const Report = require("../models/Report");
-const { dayStartFor, addDays, dayKey } = require("../utils/shopTime");
+const { addDays, dayKey, closingDayStart } = require("../utils/shopTime");
 const { uploadPdf } = require("../utils/cloudPdf");
 
 // GET /api/reports/summary?period=month&productId=...
@@ -48,7 +48,7 @@ const toBuffer = (doc) =>
 // POST /api/reports/save-day: saves the last finished business day (6 AM to 6 AM) as a PDF on Cloudinary
 exports.saveDay = async (req, res) => {
   try {
-    const start = addDays(dayStartFor(new Date()), -1);
+    const start = closingDayStart(new Date());
     const end = new Date(addDays(start, 1).getTime() - 1);
     const day = dayKey(start);
     // The same report as the Reports screen, for exactly that day

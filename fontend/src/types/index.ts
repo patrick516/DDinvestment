@@ -182,7 +182,8 @@ export type DashBrief = {
   missingCost: number;
   pieces: number;
   hasActivity: boolean;
-  saved: { url: string; at: string } | null;
+  closing: boolean;
+  saved: { url: string; at: string; outdated: boolean } | null;
 };
 
 // What the dashboard endpoint sends. Attendants get a shorter version
@@ -190,6 +191,7 @@ export type Dashboard = {
   role: "owner" | "attendant";
   now: string;
   open: boolean;
+  reconciling: boolean;
   openHour: number;
   closeHour: number;
   today: {

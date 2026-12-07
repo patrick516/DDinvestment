@@ -9,6 +9,8 @@ const {
   addDays,
   dayKey,
   isOpen,
+  isReconciling,
+  closingDayStart,
 } = require("../utils/shopTime");
 
 // The shop's clock, for grouping sales by hour
@@ -24,9 +26,10 @@ exports.getDashboard = async (req, res) => {
   try {
     const owner = req.user.role === "owner";
     const now = new Date();
-    // The business day runs from 6 AM to 6 AM, so a late sale still counts for its own day
     const start = dayStartFor(now);
     const today = { date: { $gte: start, $lte: now } };
+    const recon = isReconciling(now);
+    const briefStart = closingDayStart(now);
 
     const [
       week,
@@ -90,14 +93,14 @@ exports.getDashboard = async (req, res) => {
       Product.find({ isActive: true }).select(
         "name size image currentStock costPrice sellingPrice lowStockLevel",
       ),
-      // Was the last finished day already saved as a report?
-      Report.findOne({ kind: "daily", day: dayKey(addDays(start, -1)) }).select(
-        "url createdAt",
+      // Was that day already saved as a report?
+      Report.findOne({ kind: "daily", day: dayKey(briefStart) }).select(
+        "url createdAt revenue profit",
       ),
     ]);
 
     const t = week[0];
-    const y = week[1];
+    const y = recon ? week[0] : week[1];
     const byId = new Map(products.map((p) => [String(p._id), p]));
 
     // Most sold today, with names and photos
@@ -159,6 +162,7 @@ exports.getDashboard = async (req, res) => {
       success: true,
       now,
       open: isOpen(now),
+      reconciling: recon,
       openHour: OPEN_HOUR,
       closeHour: CLOSE_HOUR,
     };
@@ -235,14 +239,24 @@ exports.getDashboard = async (req, res) => {
       stock,
       // The last finished business day, offered to the owner each morning
       brief: {
-        day: dayKey(addDays(start, -1)),
+        day: dayKey(briefStart),
+        closing: recon,
         revenue: y.revenue,
         cost: y.cost,
         profit: y.profit,
         missingCost: y.missingCost,
         pieces: y.recorded,
         hasActivity: y.revenue > 0 || y.missingCost > 0,
-        saved: saved ? { url: saved.url, at: saved.createdAt } : null,
+        // outdated = the figures changed after the report was saved
+        saved: saved
+          ? {
+              url: saved.url,
+              at: saved.createdAt,
+              outdated:
+                Math.round(saved.revenue) !== Math.round(y.revenue) ||
+                Math.round(saved.profit) !== Math.round(y.profit),
+            }
+          : null,
       },
     });
   } catch (err) {
