@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { Download, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
 import { api, apiBlob } from "@/lib/api";
 import { money } from "@/lib/format";
@@ -237,11 +237,19 @@ export default function Reports() {
           {missing > 0 && (
             <div className="flex items-start gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-destructive">
               <TriangleAlert size={20} className="mt-0.5 shrink-0" />
-              <p className="text-sm font-medium">
-                {missing} pcs missing at stock take · cost{" "}
-                {money(t.missingCost)}. This is taken off your profit, it is not
-                counted as a sale.
-              </p>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">
+                  {missing} pcs missing at stock take · cost{" "}
+                  {money(t.missingCost)}. This is taken off your profit, it is
+                  not counted as a sale.
+                </p>
+                <Link
+                  to="/recovery"
+                  className="mt-1 inline-block text-sm font-semibold underline"
+                >
+                  See how to get it back
+                </Link>
+              </div>
             </div>
           )}
 

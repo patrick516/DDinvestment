@@ -78,6 +78,42 @@ export type StockRow = {
   status: "out" | "stuck" | "slow" | "fast" | "steady";
 };
 
+// Una línea del libro de recuperación: stock que faltó y lo que la tienda
+// tiene pendiente de ganar. El monto es a precio de costo.
+export type LossEntry = {
+  _id: string;
+  product: { _id: string; name: string; size: string; image?: string };
+  count?: string;
+  quantity: number;
+  amount: number;
+  recovered: number;
+  reason?: string;
+  status: "open" | "closed";
+  closedVia?: string;
+  closedAt?: string;
+  date: string;
+};
+
+// Una bebida que se vende un poco más cara hasta recuperar la pérdida
+export type RecoveryPlan = {
+  productId: string;
+  name: string;
+  size: string;
+  image?: string;
+  sellingPrice: number;
+  basePrice: number;
+  uplift: number;
+  startedAt: string;
+  endsAt?: string | null;
+};
+
+// El libro completo tal como lo devuelve el servidor
+export type LossSummary = {
+  totals: { open: number; recovered: number; closed: number; openCount: number };
+  entries: LossEntry[];
+  plans: RecoveryPlan[];
+};
+
 // The whole report as the backend sends it
 export type ReportSummary = {
   from: string;

@@ -1,4 +1,5 @@
 const Product = require("../models/Product");
+const recovery = require("../utils/recovery");
 
 // Turn database errors into short messages for the app
 const handleError = (err, res) => {
@@ -37,6 +38,10 @@ exports.getProducts = async (req, res) => {
     filter.name = new RegExp(safe, "i");
   }
   const products = await Product.find(filter).sort({ name: 1 });
+
+  // Si una ventana de precios ya venció, se devuelve el precio normal aquí mismo
+  for (const product of products) await recovery.revertIfDue(product);
+
   res.json({ success: true, data: products });
 };
 
@@ -63,14 +68,32 @@ exports.updateProduct = async (req, res) => {
       !String(data.image).startsWith("https://res.cloudinary.com/")
     )
       delete data.image;
+    const before = await Product.findById(req.params.id);
+    if (!before)
+      return res
+        .status(404)
+        .json({ success: false, message: "Drink not found" });
+
     const product = await Product.findByIdAndUpdate(req.params.id, data, {
       new: true,
       runValidators: true,
     });
-    if (!product)
-      return res
-        .status(404)
-        .json({ success: false, message: "Drink not found" });
+
+    // Un precio escrito a mano toma el control: el plan de recuperación deja de
+    // manejar este precio, pero no se revierte nada, el precio nuevo se queda
+    if (before.recovery && before.recovery.active && "sellingPrice" in data) {
+      const inflado =
+        Number(before.recovery.basePrice) + Number(before.recovery.uplift);
+      if (Number(data.sellingPrice) !== inflado) {
+        await Product.updateOne(
+          { _id: product._id },
+          { $unset: { recovery: "" } },
+        );
+        if (typeof product.set === "function")
+          product.set("recovery", undefined);
+      }
+    }
+
     res.json({ success: true, data: product });
   } catch (err) {
     handleError(err, res);

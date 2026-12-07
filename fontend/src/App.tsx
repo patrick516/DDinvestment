@@ -11,6 +11,7 @@ import Sell from "@/pages/Sell";
 import StockIn from "@/pages/StockIn";
 import StockTake from "@/pages/StockTake";
 import Reports from "@/pages/Reports";
+import Recovery from "@/pages/Recovery";
 import Settings from "@/pages/Settings";
 import Profile from "@/pages/Profile";
 
@@ -39,6 +40,7 @@ export default function App() {
           <Route path="/stock-in" element={<StockIn />} />
           <Route path="/stock-take" element={<StockTake />} />
           <Route path="/reports" element={<Reports />} />
+          <Route path="/recovery" element={<Recovery />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/profile" element={<Profile />} />
         </Route>

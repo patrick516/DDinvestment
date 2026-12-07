@@ -1,6 +1,7 @@
 // We need the count model, and the Product model to read and update stock
 const StockCount = require("../models/StockCount");
 const Product = require("../models/Product");
+const Loss = require("../models/Loss");
 
 // POST /api/stock-count: save the count of one drink
 exports.createStockCount = async (req, res) => {
@@ -25,6 +26,7 @@ exports.createStockCount = async (req, res) => {
     const difference = counted - expected;
     // How much is missing from the shelf. A surplus is never a shortage.
     const shortage = Math.max(0, expected - counted);
+    const shortageCost = shortage * product.costPrice;
 
     // A shortage is a loss, not a sale, so it must never be saved without a reason
     if (shortage > 0 && !note)
@@ -42,7 +44,7 @@ exports.createStockCount = async (req, res) => {
       expected,
       difference,
       shortage,
-      shortageCost: shortage * product.costPrice,
+      shortageCost,
       note,
       // Never book missing stock as revenue or profit
       sold: 0,
@@ -55,6 +57,19 @@ exports.createStockCount = async (req, res) => {
     // The shelf is the truth now: stock becomes whatever was counted
     product.currentStock = counted;
     await product.save();
+
+    // Lo que falta abre una deuda en el libro de recuperación: la tienda queda
+    // pendiente por ese monto a precio de costo, hasta que se vuelva a ganar
+    if (shortage > 0 && shortageCost > 0) {
+      await Loss.create({
+        product: product._id,
+        count: count._id,
+        quantity: shortage,
+        amount: shortageCost,
+        reason: note,
+        date,
+      });
+    }
 
     res.status(201).json({ success: true, data: count });
   } catch (err) {

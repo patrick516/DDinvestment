@@ -14,6 +14,22 @@ const productSchema = new mongoose.Schema(
     lowStockLevel: { type: Number, default: 5, min: 0 },
     image: { type: String, trim: true },
     isActive: { type: Boolean, default: true },
+    // Mientras se recupera una pérdida, sellingPrice se mantiene un poco más
+    // alto y basePrice guarda el precio normal para poder devolverlo.
+    // endsAt queda vacío si el plan corre hasta cubrir todo el dinero.
+    recovery: {
+      type: new mongoose.Schema(
+        {
+          active: { type: Boolean, default: true },
+          basePrice: { type: Number, min: 0, required: true },
+          uplift: { type: Number, min: 0, required: true },
+          startedAt: { type: Date, default: Date.now },
+          endsAt: { type: Date, default: null },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true },
 );

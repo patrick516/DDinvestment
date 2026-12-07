@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Sale = require("../models/Sale");
 const Product = require("../models/Product");
+const recovery = require("../utils/recovery");
 
 // POST /api/sales: sell one or many items in one checkout
 exports.createSale = async (req, res) => {
@@ -61,6 +62,16 @@ exports.createSale = async (req, res) => {
         soldBy: req.user._id,
       })),
     );
+    // Si este precio está inflado para recuperar una pérdida, cada pieza que
+    // sale devuelve ese recargo al libro, empezando por la pérdida más vieja
+    for (const { product, quantity } of taken) {
+      const plan = product.recovery;
+      if (!plan || !plan.active || !(plan.uplift > 0)) continue;
+      await recovery.credit(product._id, plan.uplift * quantity);
+      // Ya no queda nada por recuperar: el precio vuelve al normal solo
+      await recovery.settle(product._id);
+    }
+
     const total = sales.reduce((sum, s) => sum + s.total, 0);
     res.status(201).json({ success: true, total, data: sales });
   } catch (err) {

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import {
   Bell,
@@ -6,8 +7,11 @@ import {
   PackagePlus,
   TrendingUp,
   ShoppingCart,
+  Undo2,
 } from "lucide-react";
-import type { LayoutContext } from "@/types";
+import { api } from "@/lib/api";
+import { money } from "@/lib/format";
+import type { LayoutContext, LossSummary } from "@/types";
 
 // The big tiles. ownerOnly ones are hidden from attendants
 const tiles = [
@@ -53,6 +57,15 @@ export default function Home() {
   const { user, lowCount } = useOutletContext<LayoutContext>();
   const visible = tiles.filter((t) => !t.ownerOnly || user?.role === "owner");
 
+  // Cuánto queda por recuperar de lo que faltó en el estante
+  const [owed, setOwed] = useState(0);
+  useEffect(() => {
+    if (user?.role !== "owner") return;
+    api<LossSummary>("/losses")
+      .then((d) => setOwed(d.totals.open))
+      .catch(() => setOwed(0));
+  }, [user?.role]);
+
   return (
     <div className="space-y-6">
       <div>
@@ -72,6 +85,20 @@ export default function Home() {
           <span className="font-medium">
             {lowCount} {lowCount === 1 ? "item is" : "items are"} running low.
             Tap to see.
+          </span>
+        </Link>
+      )}
+
+      {/* Un aviso con lo que todavía le deben a la tienda, solo del dueño */}
+      {owed > 0 && (
+        <Link
+          to="/recovery"
+          className="flex items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-900"
+        >
+          <Undo2 size={20} />
+          <span className="font-medium">
+            {money(owed)} of missing stock is still owed back to you. Tap to
+            recover it.
           </span>
         </Link>
       )}

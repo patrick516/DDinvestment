@@ -15,6 +15,7 @@ import {
   PackagePlus,
   Settings,
   TrendingUp,
+  Undo2,
   UserRound,
   type LucideIcon,
   ShoppingCart,
@@ -44,6 +45,7 @@ const menu: Group[] = [
     label: "Records",
     items: [
       { to: "/reports", text: "Reports", icon: TrendingUp, ownerOnly: true },
+      { to: "/recovery", text: "Recover losses", icon: Undo2, ownerOnly: true },
     ],
   },
   {
