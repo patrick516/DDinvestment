@@ -36,7 +36,11 @@ export type StockCountRecord = {
   counted: number;
   expected: number;
   difference: number;
-  sold: number;
+  // Pieces the shelf was short by, and what they cost. 0 on an exact match.
+  shortage: number;
+  shortageCost: number;
+  // Why it was missing: "Broken", "Stolen", ... or her own words
+  note?: string;
   date: string;
 };
 
@@ -48,6 +52,7 @@ export type ReportRow = {
   category: string;
   recorded: number;
   unrecorded: number;
+  missingCost: number;
   sold: number;
   revenue: number;
   cost: number;
@@ -81,6 +86,7 @@ export type ReportSummary = {
     sold: number;
     recorded: number;
     unrecorded: number;
+    missingCost: number;
     revenue: number;
     cost: number;
     profit: number;

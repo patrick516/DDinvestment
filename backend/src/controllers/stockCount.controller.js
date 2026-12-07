@@ -6,9 +6,11 @@ const Product = require("../models/Product");
 exports.createStockCount = async (req, res) => {
   try {
     // Values sent by the app. Missing numbers become 0
-    const { productId, note, date } = req.body;
+    const { productId, date } = req.body;
     const crates = Number(req.body.crates) || 0;
     const bottles = Number(req.body.bottles) || 0;
+    // Why the shelf is short, e.g. "Broken" or her own words
+    const note = String(req.body.note || "").trim();
 
     // Find the drink we are counting
     const product = await Product.findById(productId);
@@ -17,15 +19,21 @@ exports.createStockCount = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Drink not found" });
 
-    // Convert crates + bottles into single bottles
+    // Convert crates + loose pieces into single bottles
     const counted = crates * product.bottlesPerCrate + bottles;
     const expected = product.currentStock;
     const difference = counted - expected;
-    const sold = Math.max(0, expected - counted);
-    const revenue = sold * product.sellingPrice;
-    const profit = sold * (product.sellingPrice - product.costPrice);
+    // How much is missing from the shelf. A surplus is never a shortage.
+    const shortage = Math.max(0, expected - counted);
 
-    // Save the count record
+    // A shortage is a loss, not a sale, so it must never be saved without a reason
+    if (shortage > 0 && !note)
+      return res.status(400).json({
+        success: false,
+        message: "Tell us why the pieces are missing",
+      });
+
+    // Save the count record. The loss is kept at cost price, never as money received.
     const count = await StockCount.create({
       product: product._id,
       crates,
@@ -33,14 +41,18 @@ exports.createStockCount = async (req, res) => {
       counted,
       expected,
       difference,
-      sold,
+      shortage,
+      shortageCost: shortage * product.costPrice,
+      note,
+      // Never book missing stock as revenue or profit
+      sold: 0,
+      revenue: 0,
+      profit: 0,
       costPrice: product.costPrice,
       sellingPrice: product.sellingPrice,
-      revenue,
-      profit,
-      note,
       date,
     });
+    // The shelf is the truth now: stock becomes whatever was counted
     product.currentStock = counted;
     await product.save();
 

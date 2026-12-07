@@ -12,72 +12,107 @@ const pct = (part, whole) =>
 const change = (now, before) =>
   before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null;
 
-// Adds up one collection per item: pieces sold, money, profit
-// f tells it which field of that collection holds each number
-const group = (Model, match, f) =>
-  Model.aggregate([
-    { $match: match },
-    {
-      $group: {
-        _id: "$product",
-        sold: { $sum: f.sold },
-        revenue: { $sum: f.revenue },
-        profit: { $sum: f.profit },
-      },
-    },
-  ]);
-
-// Sales and stock-take shortages per item for one date range. Returns a Map keyed by item id
+// Real sales (money that arrived) and stock-take shortages (a loss at cost price),
+// per item for one date range. Returns a Map keyed by item id.
 const collect = async (from, to, productId) => {
   const match = { date: { $gte: from, $lte: to } };
   if (productId) match.product = new mongoose.Types.ObjectId(productId);
-  // recorded = sales saved with Sell. counted = pieces missing at stock take
-  const [recorded, counted] = await Promise.all([
-    group(Sale, match, {
-      sold: "$quantity",
-      revenue: "$total",
-      profit: "$profit",
-    }),
-    group(StockCount, match, {
-      sold: "$sold",
-      revenue: "$revenue",
-      profit: "$profit",
-    }),
+  const [soldRows, lostRows] = await Promise.all([
+    Sale.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: "$product",
+          pieces: { $sum: "$quantity" },
+          revenue: { $sum: "$total" },
+          profit: { $sum: "$profit" },
+        },
+      },
+    ]),
+    StockCount.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: "$product",
+          // Older counts stored the shortage inside "sold", newer ones in "shortage"
+          pieces: {
+            $sum: {
+              $add: [{ $ifNull: ["$shortage", 0] }, { $ifNull: ["$sold", 0] }],
+            },
+          },
+          // What the missing pieces cost her. Old rows only stored the cost price.
+          cost: {
+            $sum: {
+              $add: [
+                { $ifNull: ["$shortageCost", 0] },
+                {
+                  $multiply: [
+                    { $ifNull: ["$sold", 0] },
+                    { $ifNull: ["$costPrice", 0] },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    ]),
   ]);
+
   const byId = new Map();
-  const add = (list, key) => {
-    for (const r of list) {
-      const id = String(r._id);
-      const row = byId.get(id) || {
+  const rowFor = (id) => {
+    let row = byId.get(id);
+    if (!row) {
+      row = {
         productId: id,
         recorded: 0,
         unrecorded: 0,
+        missingCost: 0,
         revenue: 0,
         profit: 0,
       };
-      row[key] += r.sold;
-      row.revenue += r.revenue;
-      row.profit += r.profit;
       byId.set(id, row);
     }
+    return row;
   };
-  add(recorded, "recorded");
-  add(counted, "unrecorded");
+  for (const r of soldRows) {
+    const row = rowFor(String(r._id));
+    row.recorded += r.pieces;
+    row.revenue += r.revenue;
+    row.profit += r.profit;
+  }
+  for (const r of lostRows) {
+    const row = rowFor(String(r._id));
+    row.unrecorded += r.pieces;
+    row.missingCost += r.cost;
+  }
   return byId;
 };
 
 // Grand totals of all items in a Map
 const sumUp = (map) => {
-  const t = { sold: 0, recorded: 0, unrecorded: 0, revenue: 0, profit: 0 };
+  const t = {
+    sold: 0,
+    recorded: 0,
+    unrecorded: 0,
+    revenue: 0,
+    cost: 0,
+    profit: 0,
+    missingCost: 0,
+    saleProfit: 0,
+  };
   for (const r of map.values()) {
     t.recorded += r.recorded;
     t.unrecorded += r.unrecorded;
     t.sold += r.recorded + r.unrecorded;
     t.revenue += r.revenue;
-    t.profit += r.profit;
+    t.missingCost += r.missingCost;
+    t.saleProfit += r.profit;
   }
-  // Cost of what was sold = money received minus profit
-  t.cost = t.revenue - t.profit;
+  // Cost of the pieces that really sold = money received minus what they earned
+  t.cost = t.revenue - t.saleProfit;
+  // What she really keeps: sales profit, less the cost of everything that went missing
+  t.profit = t.saleProfit - t.missingCost;
   t.margin = pct(t.profit, t.revenue);
   return t;
 };
@@ -175,11 +210,12 @@ exports.buildSummary = async (query) => {
     { items: 0, pieces: 0, cost: 0, value: 0, profit: 0 },
   );
 
-  // Best sellers: the 5 items with the most pieces sold
-  const best = [...rows]
-    .sort((a, b) => b.sold - a.sold)
-    .slice(0, 5)
-    .filter((r) => r.sold > 0);
+  // Best sellers: the 5 items customers actually bought. Missing pieces are a
+  // loss, so they never push an item up this list.
+  const best = rows
+    .filter((r) => r.recorded > 0)
+    .sort((a, b) => b.recorded - a.recorded)
+    .slice(0, 5);
   // Slow movers: the 5 items that are not selling or selling slowly, with the most money tied up
   const slow = stockRows
     .filter((s) => s.status === "stuck" || s.status === "slow")

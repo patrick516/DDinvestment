@@ -10,9 +10,10 @@ const statusInfo: Record<StockRow["status"], { label: string; cls: string }> = {
   steady: { label: "Steady", cls: "bg-slate-100 text-slate-700" },
 };
 
-// The top sellers, each with a gold bar as long as its share of the best one
+// The top sellers, each with a gold bar as long as its share of the best one.
+// Only real sales count here: missing pieces are a loss, not a sale.
 export function BestSellers({ rows }: { rows: ReportRow[] }) {
-  const top = rows[0]?.sold || 1;
+  const top = rows[0]?.recorded || 1;
   return (
     <section className="glass space-y-3 p-4">
       <h2 className="text-lg font-bold">Best sellers</h2>
@@ -35,12 +36,12 @@ export function BestSellers({ rows }: { rows: ReportRow[] }) {
                 {r.name} {r.size}
               </span>
             </span>
-            <span className="shrink-0 font-semibold">{r.sold} pcs</span>
+            <span className="shrink-0 font-semibold">{r.recorded} pcs</span>
           </div>
           <div className="h-2.5 overflow-hidden rounded-full bg-secondary">
             <div
               className="h-full rounded-full bg-primary/60"
-              style={{ width: `${(r.sold / top) * 100}%` }}
+              style={{ width: `${(r.recorded / top) * 100}%` }}
             />
           </div>
         </div>
@@ -109,9 +110,13 @@ export function SalesByItem({ rows }: { rows: ReportRow[] }) {
               {r.name} {r.size}
             </p>
             <p className="text-xs text-muted-foreground">
-              {r.sold} pcs ({r.recorded} sold, {r.unrecorded} missing) · cost{" "}
-              {money(r.cost)}
+              {r.recorded} pcs sold · cost {money(r.cost)}
             </p>
+            {r.unrecorded > 0 && (
+              <p className="text-xs font-medium text-destructive">
+                {r.unrecorded} pcs missing · cost {money(r.missingCost)}
+              </p>
+            )}
           </div>
           <div className="text-right">
             <p className="text-sm text-muted-foreground">

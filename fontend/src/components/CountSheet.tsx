@@ -6,6 +6,16 @@ import type { Product } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 import Thumb from "@/components/Thumb";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+// The reasons a shelf can hold less than the system thinks
+const reasons = ["Sold without record", "Broken", "Stolen", "Counted wrong"];
 
 type Props = {
   product: Product;
@@ -18,6 +28,9 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
   const per = product.bottlesPerCrate;
   const [crates, setCrates] = useState("");
   const [pieces, setPieces] = useState("");
+  // Why is the shelf short? "" = not chosen yet, "Other" = she types it herself
+  const [reason, setReason] = useState("");
+  const [otherDetail, setOtherDetail] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -26,6 +39,13 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
   // What she counted, in single pieces, and how far it is from what the system expected
   const counted = (Number(crates) || 0) * per + (Number(pieces) || 0);
   const diff = counted - product.currentStock;
+  // A shortage: less on the shelf than the system expects
+  const short = typed && diff < 0;
+  // The free text behind "Other"
+  const reasonText =
+    reason === "Other" ? otherDetail.trim() : reason || "";
+  // She cannot save a shortage until she has said why
+  const reasonReady = !short || (reason !== "" && reasonText !== "");
 
   // The message under the inputs, with its colour
   let result = {
@@ -37,9 +57,9 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
       text: "Matches the system. Nothing missing.",
       color: "bg-emerald-100 text-emerald-800",
     };
-  if (typed && diff < 0)
+  if (short)
     result = {
-      text: `${-diff} pcs missing, or sold without being recorded.`,
+      text: `${-diff} pcs missing. Tell us why below.`,
       color: "bg-destructive/10 text-destructive",
     };
   if (typed && diff > 0)
@@ -51,6 +71,8 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
+    if (!reasonReady)
+      return setError("Choose why the pieces are missing");
     setLoading(true);
     try {
       await api("/stock-count", {
@@ -59,6 +81,8 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
           productId: product._id,
           crates: Number(crates) || 0,
           bottles: Number(pieces) || 0,
+          // Only a shortage carries a reason; an exact count needs none
+          ...(short ? { note: reasonText } : {}),
         }),
       });
       onSaved();
@@ -129,12 +153,47 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
           {result.text}
         </p>
 
+        {/* The reason is asked only when the shelf is short. An exact match needs none */}
+        {short && (
+          <div className="space-y-3 text-left">
+            <span className="block text-sm font-medium text-muted-foreground">
+              Why is it missing?
+            </span>
+            <Select value={reason} onValueChange={setReason}>
+              <SelectTrigger aria-label="Why is it missing?">
+                <SelectValue placeholder="Choose a reason" />
+              </SelectTrigger>
+              <SelectContent position="popper" align="start">
+                {reasons.map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {r}
+                  </SelectItem>
+                ))}
+                <SelectItem value="Other">Other (I'll type it)</SelectItem>
+              </SelectContent>
+            </Select>
+            {reason === "Other" && (
+              <Field
+                label="What happened?"
+                value={otherDetail}
+                onChange={(e) => setOtherDetail(e.target.value)}
+                placeholder="e.g. fell and broke in the store room"
+                autoFocus
+              />
+            )}
+          </div>
+        )}
+
         {error && (
           <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
             {error}
           </p>
         )}
-        <BigButton type="submit" loading={loading} disabled={!typed}>
+        <BigButton
+          type="submit"
+          loading={loading}
+          disabled={!typed || !reasonReady}
+        >
           Save count
         </BigButton>
       </form>

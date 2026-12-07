@@ -185,13 +185,22 @@ module.exports = function drawReport(
   // 1. Sales summary
   let y = title(doc, "Sales summary", 146);
   const win = totals.profit >= 0;
+  const lostToTheft = totals.missingCost > 0;
   boxes(doc, y, [
-    ["Money received", money(totals.revenue), `${totals.sold} pieces sold`],
+    [
+      "Money received",
+      money(totals.revenue),
+      `${totals.recorded} pieces sold`,
+    ],
     ["Cost of what was sold", money(totals.cost), "what you paid for them"],
     [
       "Profit",
       money(totals.profit),
-      win ? "you are making money" : "you are losing money",
+      lostToTheft
+        ? `after losing ${money(totals.missingCost)} to missing stock`
+        : win
+          ? "you are making money"
+          : "you are losing money",
       { color: win ? C.green : C.red, bg: win ? C.greenBg : C.redBg },
     ],
     [
@@ -219,12 +228,27 @@ module.exports = function drawReport(
   }
   doc.fillColor(C.mute).font("Helvetica").fontSize(9);
   doc.text(
-    `Recorded sales: ${totals.recorded} pcs. Missing at stock take, counted as sold: ${totals.unrecorded} pcs.`,
+    `Recorded sales: ${totals.recorded} pcs. Missing at stock take: ${totals.unrecorded} pcs (cost ${money(totals.missingCost)}) — counted as a loss, never as a sale.`,
     40,
     y,
     { width: 515 },
   );
-  y += 26;
+  y = doc.y + 4;
+  // Every item that was short, with what it cost her
+  const lostItems = rows.filter((r) => r.unrecorded > 0);
+  if (lostItems.length) {
+    doc.fillColor(C.red).font("Helvetica-Bold").fontSize(9);
+    doc.text(
+      lostItems
+        .map((r) => `${r.name} ${r.size}: ${r.unrecorded} pcs · ${money(r.missingCost)}`)
+        .join("   ·   "),
+      40,
+      y,
+      { width: 515 },
+    );
+    y = doc.y + 4;
+  }
+  y += 14;
 
   // 2. Stock right now
   y = title(doc, "Your stock right now", y);
@@ -271,7 +295,7 @@ module.exports = function drawReport(
         ],
         best.map((r, i) => [
           `${i + 1}. ${r.name} ${r.size}`.trim(),
-          String(r.sold),
+          String(r.recorded),
           money(r.revenue),
           profitCell(r.profit),
         ]),
@@ -319,7 +343,7 @@ module.exports = function drawReport(
         ],
         rows.map((r) => [
           `${r.name} ${r.size}`.trim(),
-          String(r.sold),
+          String(r.recorded),
           money(r.revenue),
           money(r.cost),
           profitCell(r.profit),

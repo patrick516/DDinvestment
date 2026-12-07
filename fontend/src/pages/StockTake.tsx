@@ -129,6 +129,12 @@ export default function StockTake() {
                   System says {crateText(p.currentStock, p.bottlesPerCrate)} (
                   {p.currentStock} pcs)
                 </p>
+                {/* Why the shelf was short, shown right on the card */}
+                {c && c.difference < 0 && (
+                  <p className="truncate text-xs font-medium text-destructive">
+                    {-c.difference} pcs missing{c.note ? ` · ${c.note}` : ""}
+                  </p>
+                )}
               </div>
               {c ? (
                 <span

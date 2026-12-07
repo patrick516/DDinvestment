@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { Download, TrendingDown, TrendingUp } from "lucide-react";
+import { Download, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
 import { api, apiBlob } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { LayoutContext, Product, ReportSummary } from "@/types";
@@ -106,8 +106,17 @@ export default function Reports() {
 
   const t = data?.totals;
   const noSales = !t || t.revenue === 0;
+  // Pieces the shelf was short by: a loss, never a sale
+  const missing = t ? t.unrecorded : 0;
   const winning = !!t && t.profit >= 0;
   const change = data?.previous.profitChange ?? null;
+  // Without sales the headline is neutral, unless something went missing
+  const tone =
+    !t || (noSales && missing === 0)
+      ? ""
+      : winning
+        ? "text-emerald-700"
+        : "text-red-700";
 
   return (
     <div className="space-y-5">
@@ -190,20 +199,23 @@ export default function Reports() {
           >
             <p className="text-sm text-muted-foreground">
               {noSales
-                ? "No sales in this period"
+                ? missing > 0
+                  ? "Stock is missing at stock take"
+                  : "No sales in this period"
                 : winning
                   ? "You are making a profit"
                   : "You are making a loss"}
             </p>
-            <p
-              className={`text-4xl font-bold ${noSales ? "" : winning ? "text-emerald-700" : "text-red-700"}`}
-            >
-              {money(t.profit)}
-            </p>
+            <p className={`text-4xl font-bold ${tone}`}>{money(t.profit)}</p>
             {!noSales && (
               <p className="mt-1 text-sm">
                 Margin {t.margin}%. From every MK 100 you sell, you keep MK{" "}
                 {t.margin}.
+              </p>
+            )}
+            {missing > 0 && (
+              <p className="mt-2 text-sm font-medium text-destructive">
+                After losing {money(t.missingCost)} to missing stock.
               </p>
             )}
             {change !== null && (
@@ -221,16 +233,32 @@ export default function Reports() {
             )}
           </section>
 
+          {/* What the shelf was short by, and what it cost. Never counted as sales. */}
+          {missing > 0 && (
+            <div className="flex items-start gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-destructive">
+              <TriangleAlert size={20} className="mt-0.5 shrink-0" />
+              <p className="text-sm font-medium">
+                {missing} pcs missing at stock take · cost{" "}
+                {money(t.missingCost)}. This is taken off your profit, it is not
+                counted as a sale.
+              </p>
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-3">
             <StatCard
               label="Pieces sold"
-              value={t.sold.toLocaleString()}
-              sub={`${t.recorded} recorded, ${t.unrecorded} missing at stock take`}
+              value={t.recorded.toLocaleString()}
+              sub={
+                missing > 0
+                  ? `${missing} missing at stock take`
+                  : "all recorded at the till"
+              }
             />
             <StatCard
               label="Money received"
               value={money(t.revenue)}
-              sub="from the pieces sold"
+              sub="from recorded sales"
             />
             <StatCard
               label="Cost of what was sold"
