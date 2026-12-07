@@ -46,7 +46,7 @@ export default function StockIn() {
     setParams({}, { replace: true });
   }, [products, params, location.key]);
 
-  // Crates and loose pieces turned into a total of single pieces
+  // Packs and single pieces turned into a total of single pieces
   const perCrate = selected?.bottlesPerCrate ?? 1;
   const total = (Number(crates) || 0) * perCrate + (Number(pieces) || 0);
 
@@ -136,11 +136,11 @@ export default function StockIn() {
             </button>
           </div>
 
-          {/* Crates are shown only for items sold in crates or packs */}
+          {/* Packs are shown only for items sold in packs */}
           <div className="grid grid-cols-2 gap-3">
             {perCrate > 1 && (
               <Field
-                label={`Crates (${perCrate} each)`}
+                label={`Packs (${perCrate} each)`}
                 type="number"
                 inputMode="numeric"
                 min={0}
@@ -149,7 +149,7 @@ export default function StockIn() {
               />
             )}
             <Field
-              label="Loose pieces"
+              label="Single pieces"
               type="number"
               inputMode="numeric"
               min={0}

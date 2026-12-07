@@ -189,7 +189,7 @@ export default function ProductForm({
         </div>
 
         <Field
-          label="Pieces in one crate or pack (1 if none)"
+          label="Pieces in one pack (1 if none)"
           type="number"
           inputMode="numeric"
           min={1}

@@ -22,7 +22,7 @@ exports.createStockIn = async (req, res) => {
     if (quantity < 1) {
       return res
         .status(400)
-        .json({ success: false, message: "Enter at least 1 bottle or crate" });
+        .json({ success: false, message: "Enter at least 1 piece" });
     }
 
     // Save the delivery record

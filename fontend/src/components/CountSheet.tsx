@@ -24,7 +24,7 @@ type Props = {
 };
 
 export default function CountSheet({ product, onClose, onSaved }: Props) {
-  // Pieces in one crate (1 for items not sold in crates)
+  // Pieces in one pack (1 for items sold one by one)
   const per = product.bottlesPerCrate;
   const [crates, setCrates] = useState("");
   const [pieces, setPieces] = useState("");
@@ -120,11 +120,11 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
           </button>
         </div>
 
-        {/* Crates are asked only for items sold in crates or packs */}
+        {/* Packs are asked only for items sold in packs */}
         <div className="grid grid-cols-2 gap-3">
           {per > 1 && (
             <Field
-              label={`Crates (${per} each)`}
+              label={`Packs (${per} each)`}
               type="number"
               inputMode="numeric"
               min={0}
@@ -134,7 +134,7 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
             />
           )}
           <Field
-            label="Loose pieces"
+            label="Single pieces"
             type="number"
             inputMode="numeric"
             min={0}
