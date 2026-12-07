@@ -87,13 +87,13 @@ export default function LowStock() {
               <p className="font-bold text-destructive">
                 {p.currentStock === 0
                   ? "Out of stock"
-                  : crateText(p.currentStock, p.bottlesPerCrate)}
+                  : crateText(p.currentStock)}
               </p>
             </div>
             <div className="rounded-xl bg-secondary p-3">
               <p className="text-muted-foreground">Low level</p>
               <p className="font-bold">
-                {crateText(p.lowStockLevel, p.bottlesPerCrate)}
+                {crateText(p.lowStockLevel)}
               </p>
             </div>
           </div>

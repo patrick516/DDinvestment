@@ -91,7 +91,7 @@ export default function ProductSelect({
                 >
                   {empty
                     ? "Out of stock"
-                    : crateText(p.currentStock, p.bottlesPerCrate)}
+                    : crateText(p.currentStock)}
                 </p>
                 {isOwner && (
                   <p className="hidden text-xs text-muted-foreground lg:block">

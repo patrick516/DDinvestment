@@ -13,8 +13,7 @@ export default function StockIn() {
   const location = useLocation();
   const [products, setProducts] = useState<Product[] | null>(null);
   const [selected, setSelected] = useState<Product | null>(null);
-  const [crates, setCrates] = useState("");
-  const [pieces, setPieces] = useState("");
+  const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -46,9 +45,8 @@ export default function StockIn() {
     setParams({}, { replace: true });
   }, [products, params, location.key]);
 
-  // Packs and single pieces turned into a total of single pieces
-  const perCrate = selected?.bottlesPerCrate ?? 1;
-  const total = (Number(crates) || 0) * perCrate + (Number(pieces) || 0);
+  // How many pieces arrived
+  const total = Number(quantity) || 0;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -60,18 +58,16 @@ export default function StockIn() {
         method: "POST",
         body: JSON.stringify({
           productId: selected._id,
-          crates: Number(crates) || 0,
-          bottles: Number(pieces) || 0,
+          quantity: total,
           note,
         }),
       });
       setMessage(
-        `Added ${total} pcs of ${selected.name}. Stock is now ${crateText(r.data.currentStock, perCrate)}.`,
+        `Added ${total} pcs of ${selected.name}. Stock is now ${crateText(r.data.currentStock)}.`,
       );
       // Clear the form for the next delivery
       setSelected(null);
-      setCrates("");
-      setPieces("");
+      setQuantity("");
       setNote("");
       load();
     } catch (err) {
@@ -124,7 +120,7 @@ export default function StockIn() {
                 {selected.name} {selected.size}
               </p>
               <p className="text-sm text-muted-foreground">
-                Now: {crateText(selected.currentStock, perCrate)}
+                Now: {crateText(selected.currentStock)}
               </p>
             </div>
             <button
@@ -136,27 +132,16 @@ export default function StockIn() {
             </button>
           </div>
 
-          {/* Packs are shown only for items sold in packs */}
-          <div className="grid grid-cols-2 gap-3">
-            {perCrate > 1 && (
-              <Field
-                label={`Packs (${perCrate} each)`}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={crates}
-                onChange={(e) => setCrates(e.target.value)}
-              />
-            )}
-            <Field
-              label="Single pieces"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={pieces}
-              onChange={(e) => setPieces(e.target.value)}
-            />
-          </div>
+          <Field
+            label="Quantity (pcs)"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            placeholder="e.g. 24"
+            autoFocus
+          />
           <Field
             label="Note (optional)"
             value={note}
@@ -166,7 +151,7 @@ export default function StockIn() {
 
           <p className="rounded-xl bg-secondary p-3 text-center">
             Receiving <b>{total} pcs</b> → stock becomes{" "}
-            <b>{crateText(selected.currentStock + total, perCrate)}</b>
+            <b>{crateText(selected.currentStock + total)}</b>
           </p>
           <BigButton type="submit" loading={loading} disabled={total < 1}>
             Save delivery

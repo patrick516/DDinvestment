@@ -156,7 +156,7 @@ export function StockByItem({ rows }: { rows: StockRow[] }) {
                 {r.name} {r.size}
               </p>
               <p className="text-xs text-muted-foreground">
-                {crateText(r.currentStock, r.bottlesPerCrate)} · cost{" "}
+                {crateText(r.currentStock)} · cost{" "}
                 {money(r.cost)} · worth {money(r.value)}
               </p>
             </div>

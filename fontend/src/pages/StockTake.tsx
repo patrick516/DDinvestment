@@ -126,8 +126,7 @@ export default function StockTake() {
                   {p.name} {p.size}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  System says {crateText(p.currentStock, p.bottlesPerCrate)} (
-                  {p.currentStock} pcs)
+                  System says {crateText(p.currentStock)}
                 </p>
                 {/* Why the shelf was short, shown right on the card */}
                 {c && c.difference < 0 && (

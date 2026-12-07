@@ -134,7 +134,7 @@ export default function Products() {
                 <p
                   className={`text-sm font-medium ${low ? "text-destructive" : ""}`}
                 >
-                  {crateText(p.currentStock, p.bottlesPerCrate)}
+                  {crateText(p.currentStock)}
                 </p>
                 {isOwner && (
                   <p className="text-xs text-muted-foreground">

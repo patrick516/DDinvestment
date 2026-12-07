@@ -31,7 +31,6 @@ export default function ProductForm({
     size: product?.size ?? "",
     category: product?.category ?? "",
     barcode: product?.barcode ?? initialBarcode ?? "",
-    bottlesPerCrate: String(product?.bottlesPerCrate ?? 1),
     costPrice: product ? String(product.costPrice) : "",
     sellingPrice: product ? String(product.sellingPrice) : "",
     lowStockLevel: String(product?.lowStockLevel ?? 10),
@@ -188,15 +187,6 @@ export default function ProductForm({
           </button>
         </div>
 
-        <Field
-          label="Pieces in one pack (1 if none)"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          value={form.bottlesPerCrate}
-          onChange={set("bottlesPerCrate")}
-          required
-        />
         <div className="grid grid-cols-2 gap-3">
           <Field
             label="Cost price (MK)"

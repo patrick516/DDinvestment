@@ -7,18 +7,16 @@ exports.createStockIn = async (req, res) => {
   try {
     // Take the values the app sent. Missing numbers become 0
     const { productId, note, date } = req.body;
-    const crates = Number(req.body.crates) || 0;
-    const bottles = Number(req.body.bottles) || 0;
+    // How many pieces arrived (accepts quantity or the older bottles field)
+    const quantity =
+      Number(req.body.quantity) || Number(req.body.bottles) || 0;
 
-    // Find the drink, we need its bottlesPerCrate
     const product = await Product.findById(productId);
     if (!product)
       return res
         .status(404)
         .json({ success: false, message: "Drink not found" });
 
-    // Convert crates + bottles into single bottles
-    const quantity = crates * product.bottlesPerCrate + bottles;
     if (quantity < 1) {
       return res
         .status(400)
@@ -28,8 +26,8 @@ exports.createStockIn = async (req, res) => {
     // Save the delivery record
     const entry = await StockIn.create({
       product: product._id,
-      crates,
-      bottles,
+      crates: 0,
+      bottles: quantity,
       quantity,
       note,
       date,

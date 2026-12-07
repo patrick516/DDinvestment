@@ -8,8 +8,9 @@ exports.createStockCount = async (req, res) => {
   try {
     // Values sent by the app. Missing numbers become 0
     const { productId, date } = req.body;
-    const crates = Number(req.body.crates) || 0;
-    const bottles = Number(req.body.bottles) || 0;
+    // How many pieces were counted (accepts quantity or the older bottles field)
+    const counted =
+      Number(req.body.quantity) || Number(req.body.bottles) || 0;
     // Why the shelf is short, e.g. "Broken" or her own words
     const note = String(req.body.note || "").trim();
 
@@ -20,8 +21,6 @@ exports.createStockCount = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Drink not found" });
 
-    // Convert crates + loose pieces into single bottles
-    const counted = crates * product.bottlesPerCrate + bottles;
     const expected = product.currentStock;
     const difference = counted - expected;
     // How much is missing from the shelf. A surplus is never a shortage.
@@ -38,8 +37,8 @@ exports.createStockCount = async (req, res) => {
     // Save the count record. The loss is kept at cost price, never as money received.
     const count = await StockCount.create({
       product: product._id,
-      crates,
-      bottles,
+      crates: 0,
+      bottles: counted,
       counted,
       expected,
       difference,

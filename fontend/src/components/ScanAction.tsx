@@ -76,7 +76,7 @@ export default function ScanAction() {
               </h2>
               <p className="text-muted-foreground">
                 MK {found.sellingPrice.toLocaleString()} ·{" "}
-                {crateText(found.currentStock, found.bottlesPerCrate)} in stock
+                {crateText(found.currentStock)} in stock
               </p>
             </div>
             <BigButton onClick={() => go("/sell", found)}>Sell</BigButton>

@@ -24,10 +24,7 @@ type Props = {
 };
 
 export default function CountSheet({ product, onClose, onSaved }: Props) {
-  // Pieces in one pack (1 for items sold one by one)
-  const per = product.bottlesPerCrate;
-  const [crates, setCrates] = useState("");
-  const [pieces, setPieces] = useState("");
+  const [quantity, setQuantity] = useState("");
   // Why is the shelf short? "" = not chosen yet, "Other" = she types it herself
   const [reason, setReason] = useState("");
   const [otherDetail, setOtherDetail] = useState("");
@@ -35,9 +32,9 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
   const [loading, setLoading] = useState(false);
 
   // Has she typed anything yet? A typed 0 is a real count: nothing left
-  const typed = crates !== "" || pieces !== "";
-  // What she counted, in single pieces, and how far it is from what the system expected
-  const counted = (Number(crates) || 0) * per + (Number(pieces) || 0);
+  const typed = quantity !== "";
+  // What she counted, and how far it is from what the system expected
+  const counted = Number(quantity) || 0;
   const diff = counted - product.currentStock;
   // A shortage: less on the shelf than the system expects
   const short = typed && diff < 0;
@@ -49,7 +46,7 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
 
   // The message under the inputs, with its colour
   let result = {
-    text: "Enter what you see on the shelf.",
+    text: "Enter how many you see on the shelf.",
     color: "bg-secondary text-muted-foreground",
   };
   if (typed && diff === 0)
@@ -79,8 +76,7 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
         method: "POST",
         body: JSON.stringify({
           productId: product._id,
-          crates: Number(crates) || 0,
-          bottles: Number(pieces) || 0,
+          quantity: counted,
           // Only a shortage carries a reason; an exact count needs none
           ...(short ? { note: reasonText } : {}),
         }),
@@ -106,8 +102,7 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
               {product.name} {product.size}
             </p>
             <p className="text-sm text-muted-foreground">
-              System says: {crateText(product.currentStock, per)} (
-              {product.currentStock} pcs)
+              System says: {crateText(product.currentStock)}
             </p>
           </div>
           <button
@@ -120,33 +115,20 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
           </button>
         </div>
 
-        {/* Packs are asked only for items sold in packs */}
-        <div className="grid grid-cols-2 gap-3">
-          {per > 1 && (
-            <Field
-              label={`Packs (${per} each)`}
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={crates}
-              onChange={(e) => setCrates(e.target.value)}
-              autoFocus
-            />
-          )}
-          <Field
-            label="Single pieces"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            value={pieces}
-            onChange={(e) => setPieces(e.target.value)}
-            autoFocus={per <= 1}
-          />
-        </div>
+        <Field
+          label="Quantity counted (pcs)"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
+          placeholder="e.g. 12"
+          autoFocus
+        />
 
         {typed && (
           <p className="text-center font-medium">
-            Counted: {crateText(counted, per)} ({counted} pcs)
+            Counted: {crateText(counted)}
           </p>
         )}
         <p className={`rounded-xl p-3 text-center font-medium ${result.color}`}>
