@@ -49,6 +49,13 @@ app.use(
   allow("owner"),
   require("./src/routes/report.routes"),
 );
+// El libro de pérdidas y los planes de precios solo los ve el dueño
+app.use(
+  "/api/losses",
+  protect,
+  allow("owner"),
+  require("./src/routes/loss.routes"),
+);
 app.use("/api/dashboard", protect, require("./src/routes/dashboard.routes"));
 app.get("/health", (req, res) => {
   res.json({ status: "OK", time: new Date().toISOString() });
