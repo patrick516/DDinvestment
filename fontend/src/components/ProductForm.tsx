@@ -1,9 +1,10 @@
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Camera, ImagePlus, ScanBarcode, X } from "lucide-react";
 import { api, imageUrl } from "@/lib/api";
 import { uploadImage } from "@/lib/upload";
 import type { Product } from "@/types";
 import BarcodeScanner from "@/components/BarcodeScanner";
+import CameraCapture from "@/components/CameraCapture";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 
@@ -39,19 +40,35 @@ export default function ProductForm({
   // The picture shown in the photo box: the existing photo, or the one just picked
   const [preview, setPreview] = useState(imageUrl(product?.image));
   const [scanning, setScanning] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Free the old preview blob when the photo changes or the form closes
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   // Update one field without touching the others
   const set = (key: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) =>
     setForm({ ...form, [key]: e.target.value });
 
+  // Show a freshly picked photo (from the camera overlay or the gallery)
+  const showPhoto = (file: File) => {
+    setPhoto(file);
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    setPreview(url);
+  };
+
   const pickPhoto = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setPhoto(file);
-    setPreview(URL.createObjectURL(file));
-    // Clear the field, so taking or choosing the same photo again still works
+    showPhoto(file);
+    // Clear the field, so choosing the same photo again still works
     e.target.value = "";
   };
 
@@ -116,17 +133,14 @@ export default function ProductForm({
             )}
           </div>
           <div className="grid grid-cols-2 gap-2">
-            {/* capture="environment" opens the back camera straight away on a phone */}
-            <label className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground shadow-md shadow-primary/30 transition active:scale-95">
+            {/* Opens the camera inside the app, so the form never closes */}
+            <button
+              type="button"
+              onClick={() => setCameraOpen(true)}
+              className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground shadow-md shadow-primary/30 transition active:scale-95"
+            >
               <Camera size={20} /> Take photo
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={pickPhoto}
-                className="hidden"
-              />
-            </label>
+            </button>
             {/* No capture here, so the phone opens its gallery */}
             <label className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-input bg-white/70 font-semibold transition active:scale-95">
               <ImagePlus size={20} /> From gallery
@@ -236,6 +250,17 @@ export default function ProductForm({
           onScan={(code) => {
             setForm({ ...form, barcode: code });
             setScanning(false);
+          }}
+        />
+      )}
+
+      {/* The in-page camera opens on top of the form and returns the photo */}
+      {cameraOpen && (
+        <CameraCapture
+          onClose={() => setCameraOpen(false)}
+          onCapture={(file) => {
+            showPhoto(file);
+            setCameraOpen(false);
           }}
         />
       )}
