@@ -8,6 +8,7 @@ const connectDB = require("./src/config/db");
 const { protect, allow } = require("./src/middleware/auth");
 const { hideCost } = require("./src/middleware/hideCost");
 const app = express();
+app.set("trust proxy", 1);
 const PORT = process.env.PORT || 5000;
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
