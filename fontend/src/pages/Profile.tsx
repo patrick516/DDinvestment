@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import type { LayoutContext, User } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
+import InstallApp from "@/components/InstallApp";
 
 // The form for name and email. It starts with her current details
 function DetailsForm({ user, onSaved }: { user: User; onSaved: () => void }) {
@@ -237,10 +238,9 @@ function PasswordForm() {
 export default function Profile() {
   const { user, refreshUser, lowStockThreshold, refreshSettings } =
     useOutletContext<LayoutContext>();
+
   // Which tab is open. The alert level sits between details and password
-  const [tab, setTab] = useState<"details" | "alerts" | "password">(
-    "details",
-  );
+  const [tab, setTab] = useState<"details" | "alerts" | "password">("details");
 
   if (!user) return <p className="text-muted-foreground">Loading...</p>;
 
@@ -303,9 +303,7 @@ export default function Profile() {
             </button>
           ))}
         </div>
-        {tab === "details" && (
-          <DetailsForm user={user} onSaved={refreshUser} />
-        )}
+        {tab === "details" && <DetailsForm user={user} onSaved={refreshUser} />}
         {tab === "alerts" && (
           <AlertsForm
             key={lowStockThreshold}
@@ -314,6 +312,7 @@ export default function Profile() {
           />
         )}
         {tab === "password" && <PasswordForm />}
+        <InstallApp className="rounded-2xl bg-secondary p-4" />
       </section>
     </div>
   );

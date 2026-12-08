@@ -20,16 +20,18 @@ import {
 } from "@/components/DashboardPanels";
 import MorningBrief from "@/components/MorningBrief";
 import TodayCard from "@/components/TodayCard";
+import InstallApp from "@/components/InstallApp";
+import SalesBySeller from "@/components/SalesBySeller";
 
 // The quick buttons. ownerOnly ones are hidden from attendants
 const tiles = [
   { to: "/sell", label: "Sell", icon: ShoppingCart, ownerOnly: false },
-  { to: "/stock-in", label: "Stock In", icon: PackagePlus, ownerOnly: false },
+  { to: "/stock-in", label: "Stock In", icon: PackagePlus, ownerOnly: true },
   {
     to: "/stock-take",
     label: "Stock Take",
     icon: ClipboardCheck,
-    ownerOnly: false,
+    ownerOnly: true,
   },
   { to: "/products", label: "Products", icon: Boxes, ownerOnly: false },
   { to: "/reports", label: "Reports", icon: TrendingUp, ownerOnly: true },
@@ -142,7 +144,7 @@ export default function Home() {
           {error}
         </p>
       )}
-
+      <InstallApp dismissible />
       {owner && d?.brief && <MorningBrief brief={d.brief} onSaved={load} />}
 
       {lowCount > 0 && (
@@ -191,6 +193,9 @@ export default function Home() {
           </Link>
         ))}
       </section>
+      {d && owner && d.dayStart && (
+        <SalesBySeller from={d.dayStart} tick={d.now} />
+      )}
 
       {d && owner && (
         <section className="glass space-y-3 p-4">

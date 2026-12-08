@@ -19,8 +19,7 @@ const stockCountSchema = new mongoose.Schema(
     shortageCost: { type: Number, default: 0, min: 0 },
     // Why it was short: Broken, Stolen, Sold without record, Counted wrong, or her own words
     note: { type: String, trim: true },
-    // Old counts stored the missing pieces as if they had been sold. Kept only so
-    // reports can still read records saved before the loss was separated out.
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     sold: { type: Number, default: 0 },
     revenue: { type: Number, default: 0 },
     profit: { type: Number, default: 0 },

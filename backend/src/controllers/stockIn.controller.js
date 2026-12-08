@@ -8,8 +8,7 @@ exports.createStockIn = async (req, res) => {
     // Take the values the app sent. Missing numbers become 0
     const { productId, note, date } = req.body;
     // How many pieces arrived (accepts quantity or the older bottles field)
-    const quantity =
-      Number(req.body.quantity) || Number(req.body.bottles) || 0;
+    const quantity = Number(req.body.quantity) || Number(req.body.bottles) || 0;
 
     const product = await Product.findById(productId);
     if (!product)
@@ -31,6 +30,7 @@ exports.createStockIn = async (req, res) => {
       quantity,
       note,
       date,
+      createdBy: req.user._id,
     });
 
     // Add the quantity to the drink's stock. $inc adds safely, even if two phones save at once
@@ -40,12 +40,10 @@ exports.createStockIn = async (req, res) => {
       { new: true },
     );
 
-    res
-      .status(201)
-      .json({
-        success: true,
-        data: { entry, currentStock: updated.currentStock },
-      });
+    res.status(201).json({
+      success: true,
+      data: { entry, currentStock: updated.currentStock },
+    });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }

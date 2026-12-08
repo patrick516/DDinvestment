@@ -6,6 +6,7 @@ export type User = {
   email: string;
   role: "owner" | "attendant";
   isActive: boolean;
+  mustChangePassword?: boolean;
   createdAt: string;
 };
 
@@ -192,6 +193,7 @@ export type Dashboard = {
   now: string;
   open: boolean;
   reconciling: boolean;
+  dayStart?: string;
   openHour: number;
   closeHour: number;
   today: {

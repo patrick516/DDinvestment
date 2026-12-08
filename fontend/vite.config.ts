@@ -16,6 +16,8 @@ export default defineConfig({
       ],
       devOptions: { enabled: true },
       manifest: {
+        id: "/",
+        scope: "/",
         name: "DD Investment",
         short_name: "DD Investment",
         description: "Simple stock taking for the shop",

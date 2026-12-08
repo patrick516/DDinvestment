@@ -1,6 +1,13 @@
 import type { ReactNode } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  useOutletContext,
+} from "react-router-dom";
 import { getToken } from "@/lib/api";
+import type { LayoutContext } from "@/types";
 import Layout from "@/components/Layout";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
@@ -17,6 +24,13 @@ import Profile from "@/pages/Profile";
 
 function Protected({ children }: { children: ReactNode }) {
   return getToken() ? children : <Navigate to="/login" replace />;
+}
+
+// Sends attendants back to Home if they open an owner-only page
+function OwnerOnly({ children }: { children: ReactNode }) {
+  const { user } = useOutletContext<LayoutContext>();
+  if (!user) return null;
+  return user.role === "owner" ? children : <Navigate to="/" replace />;
 }
 
 export default function App() {
@@ -37,11 +51,46 @@ export default function App() {
           <Route path="/low-stock" element={<LowStock />} />
           <Route path="/products" element={<Products />} />
           <Route path="/sell" element={<Sell />} />
-          <Route path="/stock-in" element={<StockIn />} />
-          <Route path="/stock-take" element={<StockTake />} />
-          <Route path="/reports" element={<Reports />} />
-          <Route path="/recovery" element={<Recovery />} />
-          <Route path="/settings" element={<Settings />} />
+          <Route
+            path="/stock-in"
+            element={
+              <OwnerOnly>
+                <StockIn />
+              </OwnerOnly>
+            }
+          />
+          <Route
+            path="/stock-take"
+            element={
+              <OwnerOnly>
+                <StockTake />
+              </OwnerOnly>
+            }
+          />
+          <Route
+            path="/reports"
+            element={
+              <OwnerOnly>
+                <Reports />
+              </OwnerOnly>
+            }
+          />
+          <Route
+            path="/recovery"
+            element={
+              <OwnerOnly>
+                <Recovery />
+              </OwnerOnly>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <OwnerOnly>
+                <Settings />
+              </OwnerOnly>
+            }
+          />
           <Route path="/profile" element={<Profile />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -9,7 +9,7 @@ const { allow } = require("../middleware/auth");
 router.get("/barcode/:code", c.getByBarcode);
 router.get("/low-stock", c.getLowStock);
 router.get("/", c.getProducts);
-router.post("/", c.createProduct);
+router.post("/", allow("owner"), c.createProduct);
 router.put("/:id", allow("owner"), c.updateProduct);
 
 module.exports = router;

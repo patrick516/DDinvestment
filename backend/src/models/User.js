@@ -18,10 +18,9 @@ const userSchema = new mongoose.Schema(
       match: [/^\S+@\S+\.\S+$/, "Enter a valid email"],
     },
     password: { type: String, required: true },
-
     role: { type: String, enum: ["owner", "attendant"], default: "attendant" },
-
     isActive: { type: Boolean, default: true },
+    mustChangePassword: { type: Boolean, default: false },
   },
 
   { timestamps: true },

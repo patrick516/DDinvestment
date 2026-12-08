@@ -24,6 +24,7 @@ import ScanAction from "@/components/ScanAction";
 import { api, clearToken, getCachedUser, setCachedUser } from "@/lib/api";
 import type { User } from "@/types";
 import Logo from "@/components/Logo";
+import ForcePasswordChange from "@/components/ForcePasswordChange";
 
 // One menu item, and a group of items under a small heading
 type Item = { to: string; text: string; icon: LucideIcon; ownerOnly?: boolean };
@@ -36,8 +37,13 @@ const menu: Group[] = [
     label: "Stock",
     items: [
       { to: "/sell", text: "Sell", icon: ShoppingCart },
-      { to: "/stock-in", text: "Stock In", icon: PackagePlus },
-      { to: "/stock-take", text: "Stock Take", icon: ClipboardCheck },
+      { to: "/stock-in", text: "Stock In", icon: PackagePlus, ownerOnly: true },
+      {
+        to: "/stock-take",
+        text: "Stock Take",
+        icon: ClipboardCheck,
+        ownerOnly: true,
+      },
       { to: "/products", text: "Products", icon: Boxes },
     ],
   },
@@ -108,6 +114,18 @@ export default function Layout() {
   const tabs = menu
     .flatMap((g) => g.items)
     .filter((i) => tabPaths.includes(i.to) && show(i));
+
+  // A new person must choose their own password before using the app
+  if (user?.mustChangePassword)
+    return (
+      <ForcePasswordChange
+        user={user}
+        onDone={() => {
+          refreshUser();
+          refreshSettings();
+        }}
+      />
+    );
 
   return (
     <div className="min-h-dvh">

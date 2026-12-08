@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Sale = require("../models/Sale");
 const Product = require("../models/Product");
+const User = require("../models/User");
 const recovery = require("../utils/recovery");
 
 // POST /api/sales: sell one or many items in one checkout
@@ -18,12 +19,10 @@ exports.createSale = async (req, res) => {
   for (const item of items) {
     const quantity = Math.floor(Number(item.quantity));
     if (!mongoose.isValidObjectId(item.productId) || !(quantity >= 1)) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Each item needs a quantity of 1 or more",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Each item needs a quantity of 1 or more",
+      });
     }
     const id = String(item.productId);
     wanted.set(id, (wanted.get(id) || 0) + quantity);
@@ -83,6 +82,49 @@ exports.createSale = async (req, res) => {
         }),
       ),
     );
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+// GET /api/sales/by-seller?from=...: sales per person, for the owner
+exports.bySeller = async (req, res) => {
+  try {
+    const from = req.query.from
+      ? new Date(req.query.from)
+      : new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const to = req.query.to ? new Date(req.query.to) : new Date();
+    if (isNaN(from) || isNaN(to)) {
+      return res.status(400).json({ success: false, message: "Invalid date" });
+    }
+    const rows = await Sale.aggregate([
+      { $match: { date: { $gte: from, $lte: to } } },
+      {
+        $group: {
+          _id: "$soldBy",
+          revenue: { $sum: "$total" },
+          pieces: { $sum: "$quantity" },
+          batches: { $addToSet: "$batch" },
+        },
+      },
+      { $sort: { revenue: -1 } },
+    ]);
+    const users = await User.find({
+      _id: { $in: rows.map((r) => r._id) },
+    }).select("firstName lastName");
+    const names = new Map(
+      users.map((u) => [String(u._id), `${u.firstName} ${u.lastName}`]),
+    );
+    res.json({
+      success: true,
+      data: rows.map((r) => ({
+        userId: String(r._id),
+        name: names.get(String(r._id)) || "Removed user",
+        revenue: r.revenue,
+        pieces: r.pieces,
+        sales: r.batches.length,
+      })),
+    });
+  } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }
 };

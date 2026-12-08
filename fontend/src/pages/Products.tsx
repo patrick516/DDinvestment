@@ -45,7 +45,7 @@ export default function Products() {
       setQ(r.data.name);
     } catch {
       // Not linked to any item yet: open the add form with the barcode filled in
-      setForm({ barcode: code });
+      if (isOwner) setForm({ barcode: code });
     }
   };
 
@@ -65,12 +65,14 @@ export default function Products() {
             {products ? `${products.length} items` : "Loading..."}
           </p>
         </div>
-        <button
-          onClick={() => setForm({})}
-          className="flex h-12 items-center gap-2 rounded-2xl bg-primary px-5 font-semibold text-primary-foreground shadow-md shadow-primary/30 transition active:scale-95"
-        >
-          <Plus size={20} /> Add item
-        </button>
+        {isOwner && (
+          <button
+            onClick={() => setForm({})}
+            className="flex h-12 items-center gap-2 rounded-2xl bg-primary px-5 font-semibold text-primary-foreground shadow-md shadow-primary/30 transition active:scale-95"
+          >
+            <Plus size={20} /> Add item
+          </button>
+        )}
       </div>
 
       {/* Search box and the optional scan button */}

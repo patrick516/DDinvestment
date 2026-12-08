@@ -18,6 +18,13 @@ import {
   StockByItem,
 } from "@/components/ReportLists";
 import SavedReports, { ReportTabs } from "@/components/SavedReports";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 // The period buttons. key is what the backend understands
 const periods = [
@@ -185,23 +192,27 @@ export default function Reports() {
       )}
 
       {/* One item or all items */}
-      <label className="block">
+      <div>
         <span className="mb-1 block text-sm font-medium text-muted-foreground">
           Item
         </span>
-        <select
-          value={productId}
-          onChange={(e) => setProductId(e.target.value)}
-          className="h-14 w-full rounded-2xl border border-input bg-white/80 px-4 outline-none focus:border-primary"
+        <Select
+          value={productId || "all"}
+          onValueChange={(v) => setProductId(v === "all" ? "" : v)}
         >
-          <option value="">All items</option>
-          {products.map((p) => (
-            <option key={p._id} value={p._id}>
-              {p.name} {p.size}
-            </option>
-          ))}
-        </select>
-      </label>
+          <SelectTrigger className="h-11 w-full rounded-xl border-input bg-white/80 px-3.5 focus:ring-primary/30">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="max-h-72 rounded-xl border-border bg-white">
+            <SelectItem value="all">All items</SelectItem>
+            {products.map((p) => (
+              <SelectItem key={p._id} value={p._id}>
+                {p.name} {p.size}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
       {error && (
         <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">

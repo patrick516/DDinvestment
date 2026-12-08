@@ -16,6 +16,17 @@ exports.protect = async (req, res, next) => {
         .status(401)
         .json({ success: false, message: "Account not active" });
 
+    // A person on a temporary password can only load their profile and change the password
+    if (user.mustChangePassword) {
+      const path = req.originalUrl.split("?")[0];
+      if (path !== "/api/auth/me" && path !== "/api/auth/password") {
+        return res.status(403).json({
+          success: false,
+          message: "Please choose your own password first",
+        });
+      }
+    }
+
     req.user = user;
     next();
   } catch (err) {

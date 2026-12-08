@@ -18,6 +18,8 @@ const stockInSchema = new mongoose.Schema(
     quantity: { type: Number, required: true, min: 1 },
     // Optional note, e.g. the supplier name
     note: { type: String, trim: true },
+    // Who recorded the delivery
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     // When the delivery arrived. Defaults to now, used by the day/week/month filters
     date: { type: Date, default: Date.now },
   },

@@ -9,8 +9,7 @@ exports.createStockCount = async (req, res) => {
     // Values sent by the app. Missing numbers become 0
     const { productId, date } = req.body;
     // How many pieces were counted (accepts quantity or the older bottles field)
-    const counted =
-      Number(req.body.quantity) || Number(req.body.bottles) || 0;
+    const counted = Number(req.body.quantity) || Number(req.body.bottles) || 0;
     // Why the shelf is short, e.g. "Broken" or her own words
     const note = String(req.body.note || "").trim();
 
@@ -52,6 +51,7 @@ exports.createStockCount = async (req, res) => {
       costPrice: product.costPrice,
       sellingPrice: product.sellingPrice,
       date,
+      createdBy: req.user._id,
     });
     // The shelf is the truth now: stock becomes whatever was counted
     product.currentStock = counted;
