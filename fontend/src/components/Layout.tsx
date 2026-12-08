@@ -21,7 +21,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import ScanAction from "@/components/ScanAction";
-import { api, clearToken } from "@/lib/api";
+import { api, clearToken, getCachedUser, setCachedUser } from "@/lib/api";
 import type { User } from "@/types";
 import Logo from "@/components/Logo";
 
@@ -63,14 +63,18 @@ export default function Layout() {
   const navigate = useNavigate();
   // pathname changes every time she opens another page
   const { pathname } = useLocation();
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => getCachedUser());
   const [lowCount, setLowCount] = useState(0);
   // The shop-wide low stock level. 10 until the owner changes it in Profile
   const [lowStockThreshold, setLowStockThreshold] = useState(10);
 
   const refreshUser = () =>
     api<{ user: User }>("/auth/me")
-      .then((r) => setUser(r.user))
+      .then((r) => {
+        setUser(r.user);
+        // Keep a copy for the next open
+        setCachedUser(r.user);
+      })
       .catch(() => {});
   const refreshSettings = () =>
     api<{ data: { lowStockThreshold: number } }>("/settings")

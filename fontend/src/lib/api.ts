@@ -1,13 +1,31 @@
-// Where the backend lives. Opened from a phone on the same Wi-Fi, the host adjusts by itself.
-// VITE_API_URL can override it later for the live server.
+import type { User } from "@/types";
 export const API_URL: string =
   import.meta.env.VITE_API_URL ?? `http://${window.location.hostname}:5000`;
 
 const TOKEN_KEY = "dk_token";
+const USER_KEY = "dk_user";
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
-export const setToken = (token: string) =>
+export const setToken = (token: string) => {
+  // A new login: forget the saved details of any previous person
+  localStorage.removeItem(USER_KEY);
   localStorage.setItem(TOKEN_KEY, token);
-export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+};
+// Forget the login: the token, and the saved copy of her details
+export const clearToken = () => {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+};
+// A saved copy of who is logged in (name, email, role: no password), so the avatar and menu show instantly
+export const getCachedUser = (): User | null => {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+};
+export const setCachedUser = (user: User) =>
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
 
 export const imageUrl = (path?: string) => {
   if (!path) return "";

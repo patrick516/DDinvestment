@@ -2,6 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Wakes the server up as early as possible, before the app's own code has downloaded -->
+    <script>
+      (function () {
+        // The same address the app uses. Vite fills in %VITE_API_URL% when it builds the page
+        var api = "%VITE_API_URL%";
+        // Not filled in (local development): use the same fallback as the app
+        if (api.indexOf("VITE_API_URL") !== -1)
+          api = "http://" + location.hostname + ":5000";
+        // no-cors: we do not need the answer, we only need the server to start
+        fetch(api + "/health", { mode: "no-cors", cache: "no-store" }).catch(
+          function () {},
+        );
+      })();
+    </script>
     <!-- viewport-fit=cover lets the app use the full phone screen -->
     <meta
       name="viewport"
