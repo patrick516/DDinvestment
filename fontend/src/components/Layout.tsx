@@ -65,13 +65,20 @@ export default function Layout() {
   const { pathname } = useLocation();
   const [user, setUser] = useState<User | null>(null);
   const [lowCount, setLowCount] = useState(0);
+  // The shop-wide low stock level. 10 until the owner changes it in Profile
+  const [lowStockThreshold, setLowStockThreshold] = useState(10);
 
   const refreshUser = () =>
     api<{ user: User }>("/auth/me")
       .then((r) => setUser(r.user))
       .catch(() => {});
+  const refreshSettings = () =>
+    api<{ data: { lowStockThreshold: number } }>("/settings")
+      .then((r) => setLowStockThreshold(r.data.lowStockThreshold))
+      .catch(() => {});
   useEffect(() => {
     refreshUser();
+    refreshSettings();
   }, []);
   // Check low stock on every page change, so the badge is always up to date
   useEffect(() => {
@@ -200,7 +207,15 @@ export default function Layout() {
         </header>
 
         <main className="mx-auto max-w-7xl p-4 pb-28 lg:p-8">
-          <Outlet context={{ user, lowCount, refreshUser }} />
+          <Outlet
+            context={{
+              user,
+              lowCount,
+              refreshUser,
+              lowStockThreshold,
+              refreshSettings,
+            }}
+          />
         </main>
       </div>
 

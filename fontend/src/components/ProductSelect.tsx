@@ -20,7 +20,7 @@ export default function ProductSelect({
   gridClass = "sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4",
 }: Props) {
   // Only the owner sees cost and profit
-  const { user } = useOutletContext<LayoutContext>();
+  const { user, lowStockThreshold } = useOutletContext<LayoutContext>();
   const isOwner = user?.role === "owner";
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
@@ -60,7 +60,7 @@ export default function ProductSelect({
       <div className={`grid gap-3 ${gridClass}`}>
         {shown.map((p) => {
           const empty = p.currentStock === 0;
-          const low = p.currentStock <= p.lowStockLevel;
+          const low = p.currentStock <= lowStockThreshold;
           return (
             // On a phone: a compact row. On a large screen: a card with a big photo
             <button

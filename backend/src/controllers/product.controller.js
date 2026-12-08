@@ -1,5 +1,6 @@
 const Product = require("../models/Product");
 const recovery = require("../utils/recovery");
+const { getLowStockThreshold } = require("../utils/settings");
 
 // Turn database errors into short messages for the app
 const handleError = (err, res) => {
@@ -100,11 +101,17 @@ exports.updateProduct = async (req, res) => {
   }
 };
 
-// GET /api/products/low-stock: drinks at or below their low stock level
+// GET /api/products/low-stock: drinks at or below the shop-wide low stock level
 exports.getLowStock = async (req, res) => {
+  const threshold = await getLowStockThreshold();
   const products = await Product.find({
     isActive: true,
-    $expr: { $lte: ["$currentStock", "$lowStockLevel"] },
+    currentStock: { $lte: threshold },
   }).sort({ currentStock: 1 });
-  res.json({ success: true, count: products.length, data: products });
+  res.json({
+    success: true,
+    count: products.length,
+    threshold,
+    data: products,
+  });
 };

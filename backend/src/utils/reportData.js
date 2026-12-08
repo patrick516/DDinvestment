@@ -3,6 +3,7 @@ const Sale = require("../models/Sale");
 const StockCount = require("../models/StockCount");
 const Product = require("../models/Product");
 const getRange = require("./dateRange");
+const { getLowStockThreshold } = require("./settings");
 
 const DAY = 24 * 60 * 60 * 1000;
 // A percentage with one decimal, e.g. 25.5. Returns 0 when there is nothing to divide by
@@ -139,9 +140,12 @@ exports.buildSummary = async (query) => {
   const filter = query.productId
     ? { _id: query.productId }
     : { $or: [{ isActive: true }, { _id: { $in: [...now.keys()] } }] };
-  const products = await Product.find(filter).select(
-    "name size category currentStock bottlesPerCrate lowStockLevel costPrice sellingPrice isActive",
-  );
+  const [products, lowThreshold] = await Promise.all([
+    Product.find(filter).select(
+      "name size category currentStock bottlesPerCrate costPrice sellingPrice isActive",
+    ),
+    getLowStockThreshold(),
+  ]);
   const info = new Map(products.map((p) => [String(p._id), p]));
 
   // One row per item that sold, most profitable first
@@ -187,8 +191,7 @@ exports.buildSummary = async (query) => {
         category: p.category,
         currentStock: p.currentStock,
         bottlesPerCrate: p.bottlesPerCrate,
-        lowStockLevel: p.lowStockLevel,
-        low: p.currentStock <= p.lowStockLevel,
+        low: p.currentStock <= lowThreshold,
         cost,
         value,
         profit: value - cost,

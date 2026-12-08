@@ -1,5 +1,6 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useOutletContext } from "react-router-dom";
+import { Bell } from "lucide-react";
 import { api } from "@/lib/api";
 import type { LayoutContext, User } from "@/types";
 import BigButton from "@/components/BigButton";
@@ -75,6 +76,74 @@ function DetailsForm({ user, onSaved }: { user: User; onSaved: () => void }) {
       )}
       <BigButton type="submit" loading={loading}>
         Save changes
+      </BigButton>
+    </form>
+  );
+}
+
+// The form for the shop-wide low stock alert level
+function AlertsForm({
+  threshold,
+  onSaved,
+}: {
+  threshold: number;
+  onSaved: () => void;
+}) {
+  const [value, setValue] = useState(String(threshold));
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+    setLoading(true);
+    try {
+      await api("/settings", {
+        method: "PUT",
+        body: JSON.stringify({ lowStockThreshold: Number(value) }),
+      });
+      setMessage("Low stock alert saved.");
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div className="flex items-start gap-3 rounded-2xl bg-primary/10 p-4">
+        <Bell size={20} className="mt-0.5 shrink-0 text-primary" />
+        <p className="text-sm text-muted-foreground">
+          The bell, the low stock list, and the red marks on items all use this
+          number. An item is flagged when its stock falls to this many pieces or
+          fewer.
+        </p>
+      </div>
+      <Field
+        label="Warn me when stock falls to (pieces)"
+        type="number"
+        inputMode="numeric"
+        min={0}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        required
+      />
+      {message && (
+        <p className="rounded-xl bg-emerald-100 p-3 font-medium text-emerald-800">
+          {message}
+        </p>
+      )}
+      {error && (
+        <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <BigButton type="submit" loading={loading}>
+        Save alert level
       </BigButton>
     </form>
   );
@@ -166,11 +235,27 @@ function PasswordForm() {
 }
 
 export default function Profile() {
-  const { user, refreshUser } = useOutletContext<LayoutContext>();
-  // Which tab is open
-  const [tab, setTab] = useState<"details" | "password">("details");
+  const { user, refreshUser, lowStockThreshold, refreshSettings } =
+    useOutletContext<LayoutContext>();
+  // Which tab is open. The alert level sits between details and password
+  const [tab, setTab] = useState<"details" | "alerts" | "password">(
+    "details",
+  );
 
   if (!user) return <p className="text-muted-foreground">Loading...</p>;
+
+  // Only the owner may change the alert level
+  const tabs: { key: typeof tab; label: string }[] =
+    user.role === "owner"
+      ? [
+          { key: "details", label: "My details" },
+          { key: "alerts", label: "Low stock" },
+          { key: "password", label: "Password" },
+        ]
+      : [
+          { key: "details", label: "My details" },
+          { key: "password", label: "Password" },
+        ];
 
   return (
     // On a big screen: a small summary card on the left, the editing area on the right
@@ -207,22 +292,28 @@ export default function Profile() {
       </aside>
 
       <section className="glass space-y-5 p-5">
-        <div className="flex gap-2">
-          {(["details", "password"] as const).map((k) => (
+        <div className="flex flex-wrap gap-2">
+          {tabs.map(({ key, label }) => (
             <button
-              key={k}
-              onClick={() => setTab(k)}
-              className={`rounded-full px-5 py-2 text-sm font-medium transition ${tab === k ? "bg-primary text-primary-foreground" : "bg-secondary"}`}
+              key={key}
+              onClick={() => setTab(key)}
+              className={`rounded-full px-5 py-2 text-sm font-medium transition ${tab === key ? "bg-primary text-primary-foreground" : "bg-secondary"}`}
             >
-              {k === "details" ? "My details" : "Password"}
+              {label}
             </button>
           ))}
         </div>
-        {tab === "details" ? (
+        {tab === "details" && (
           <DetailsForm user={user} onSaved={refreshUser} />
-        ) : (
-          <PasswordForm />
         )}
+        {tab === "alerts" && (
+          <AlertsForm
+            key={lowStockThreshold}
+            threshold={lowStockThreshold}
+            onSaved={refreshSettings}
+          />
+        )}
+        {tab === "password" && <PasswordForm />}
       </section>
     </div>
   );

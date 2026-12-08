@@ -1,6 +1,6 @@
-import { Link } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { money } from "@/lib/format";
-import type { DashBest, Dashboard } from "@/types";
+import type { DashBest, Dashboard, LayoutContext } from "@/types";
 import MiniStat from "@/components/MiniStat";
 import Thumb from "@/components/Thumb";
 
@@ -88,6 +88,7 @@ export function StockPanel({
   s: Dashboard["stock"];
   owner: boolean;
 }) {
+  const { lowStockThreshold } = useOutletContext<LayoutContext>();
   const stuck = s.stuckCost ?? 0;
   return (
     <section className="glass space-y-4 p-4">
@@ -138,7 +139,7 @@ export function StockPanel({
               {p.name} {p.size}
             </span>
             <span className="block text-xs text-muted-foreground">
-              {p.currentStock} pcs left (warning at {p.lowStockLevel})
+              {p.currentStock} pcs left (warning at {lowStockThreshold})
             </span>
           </span>
           <span className="text-sm font-semibold text-primary">Replenish</span>

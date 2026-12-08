@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import { ArrowLeft, Wine } from "lucide-react";
 import { api, imageUrl } from "@/lib/api";
 import { crateText } from "@/lib/format";
-import type { Product } from "@/types";
+import type { LayoutContext, Product } from "@/types";
 import BigButton from "@/components/BigButton";
 
 export default function LowStock() {
   const navigate = useNavigate();
+  const { lowStockThreshold } = useOutletContext<LayoutContext>();
   // null = still loading, [] = nothing is low
   const [items, setItems] = useState<Product[] | null>(null);
   const [error, setError] = useState("");
@@ -93,7 +94,7 @@ export default function LowStock() {
             <div className="rounded-xl bg-secondary p-3">
               <p className="text-muted-foreground">Low level</p>
               <p className="font-bold">
-                {crateText(p.lowStockLevel)}
+                {crateText(lowStockThreshold)}
               </p>
             </div>
           </div>

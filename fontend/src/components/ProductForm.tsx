@@ -34,7 +34,6 @@ export default function ProductForm({
     barcode: product?.barcode ?? initialBarcode ?? "",
     costPrice: product ? String(product.costPrice) : "",
     sellingPrice: product ? String(product.sellingPrice) : "",
-    lowStockLevel: String(product?.lowStockLevel ?? 10),
   });
   const [photo, setPhoto] = useState<File | null>(null);
   // The picture shown in the photo box: the existing photo, or the one just picked
@@ -223,15 +222,6 @@ export default function ProductForm({
             required
           />
         </div>
-        <Field
-          label="Warn me when stock falls to (pieces)"
-          type="number"
-          inputMode="numeric"
-          min={0}
-          value={form.lowStockLevel}
-          onChange={set("lowStockLevel")}
-          required
-        />
 
         {error && (
           <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">

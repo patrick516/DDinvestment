@@ -38,6 +38,7 @@ app.use(morgan("dev"));
 app.use(express.json());
 
 app.use("/api/auth", require("./src/routes/auth.routes"));
+app.use("/api/settings", protect, require("./src/routes/settings.routes"));
 app.use("/api/products", protect, require("./src/routes/product.routes"));
 app.use("/api/sales", protect, require("./src/routes/sale.routes"));
 app.use("/api/uploads", protect, require("./src/routes/upload.routes"));

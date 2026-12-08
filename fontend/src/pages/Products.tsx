@@ -12,7 +12,7 @@ type FormState = { product?: Product; barcode?: string } | null;
 
 export default function Products() {
   // The layout knows who is logged in. Only the owner sees costs and can edit
-  const { user } = useOutletContext<LayoutContext>();
+  const { user, lowStockThreshold } = useOutletContext<LayoutContext>();
   const isOwner = user?.role === "owner";
 
   // null = still loading
@@ -109,7 +109,7 @@ export default function Products() {
 
       <div className="grid gap-3  md:grid-cols-2 xl:grid-cols-3">
         {shown.map((p) => {
-          const low = p.currentStock <= p.lowStockLevel;
+          const low = p.currentStock <= lowStockThreshold;
           return (
             <article key={p._id} className="glass flex items-center gap-4 p-4">
               <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-secondary">

@@ -2,6 +2,7 @@ const Sale = require("../models/Sale");
 const Product = require("../models/Product");
 const Report = require("../models/Report");
 const { collect, sumUp } = require("../utils/reportData");
+const { getLowStockThreshold } = require("../utils/settings");
 const {
   OPEN_HOUR,
   CLOSE_HOUR,
@@ -41,6 +42,7 @@ exports.getDashboard = async (req, res) => {
       soldMonth,
       products,
       saved,
+      lowThreshold,
     ] = await Promise.all([
       // Day 0 is today so far, day 1 is yesterday, and so on back 7 days
       Promise.all(
@@ -91,12 +93,13 @@ exports.getDashboard = async (req, res) => {
       // Items that sold in the last 30 days
       Sale.distinct("product", { date: { $gte: addDays(now, -30) } }),
       Product.find({ isActive: true }).select(
-        "name size image currentStock costPrice sellingPrice lowStockLevel",
+        "name size image currentStock costPrice sellingPrice",
       ),
       // Was that day already saved as a report?
       Report.findOne({ kind: "daily", day: dayKey(briefStart) }).select(
         "url createdAt revenue profit",
       ),
+      getLowStockThreshold(),
     ]);
 
     const t = week[0];
@@ -136,7 +139,7 @@ exports.getDashboard = async (req, res) => {
       stock.cost += cost;
       stock.value += p.currentStock * p.sellingPrice;
       if (p.currentStock === 0) stock.out += 1;
-      if (p.currentStock <= p.lowStockLevel) {
+      if (p.currentStock <= lowThreshold) {
         stock.low += 1;
         stock.lowList.push({
           productId: String(p._id),
@@ -144,7 +147,6 @@ exports.getDashboard = async (req, res) => {
           size: p.size,
           image: p.image,
           currentStock: p.currentStock,
-          lowStockLevel: p.lowStockLevel,
         });
       }
       if (p.currentStock > 0 && !soldRecently.has(String(p._id))) {

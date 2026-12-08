@@ -20,7 +20,6 @@ export type Product = {
   costPrice: number;
   sellingPrice: number;
   currentStock: number;
-  lowStockLevel: number;
   image?: string;
   isActive: boolean;
 };
@@ -28,6 +27,9 @@ export type LayoutContext = {
   user: User | null;
   lowCount: number;
   refreshUser: () => void;
+  // The shop-wide low stock level the owner sets in Profile
+  lowStockThreshold: number;
+  refreshSettings: () => void;
 };
 // One saved stock count, as the backend sends it
 export type StockCountRecord = {
@@ -68,7 +70,6 @@ export type StockRow = {
   category: string;
   currentStock: number;
   bottlesPerCrate: number;
-  lowStockLevel: number;
   low: boolean;
   cost: number;
   value: number;
@@ -170,7 +171,6 @@ export type DashLow = {
   size: string;
   image?: string;
   currentStock: number;
-  lowStockLevel: number;
 };
 
 // Yesterday's business day (6 AM to 6 AM), offered to the owner as a report

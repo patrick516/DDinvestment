@@ -11,7 +11,6 @@ const productSchema = new mongoose.Schema(
     costPrice: { type: Number, default: 0, min: 0 },
     sellingPrice: { type: Number, default: 0, min: 0 },
     currentStock: { type: Number, default: 0, min: 0 },
-    lowStockLevel: { type: Number, default: 5, min: 0 },
     image: { type: String, trim: true },
     isActive: { type: Boolean, default: true },
     // Mientras se recupera una pérdida, sellingPrice se mantiene un poco más
