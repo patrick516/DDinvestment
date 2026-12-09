@@ -5,6 +5,7 @@ import { uploadImage } from "@/lib/upload";
 import type { Product } from "@/types";
 import BarcodeScanner from "@/components/BarcodeScanner";
 import CameraCapture from "@/components/CameraCapture";
+import ScanCounter from "@/components/ScanCounter";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 
@@ -36,6 +37,10 @@ export default function ProductForm({
     sellingPrice: product ? String(product.sellingPrice) : "",
   });
   const [photo, setPhoto] = useState<File | null>(null);
+  // Opening stock, only used when creating a new item
+  const [quantity, setQuantity] = useState("");
+  // Units counted by the optional scanner (never overwrites quantity on Done)
+  const [scanned, setScanned] = useState(0);
   // The picture shown in the photo box: the existing photo, or the one just picked
   const [preview, setPreview] = useState(imageUrl(product?.image));
   const [scanning, setScanning] = useState(false);
@@ -81,6 +86,8 @@ export default function ProductForm({
       Object.entries(form).forEach(
         ([key, value]) => (body[key] = value.trim()),
       );
+      // New items start with the opening quantity as their stock
+      if (!product) body.quantity = quantity.trim();
       // The photo goes straight to Cloudinary, and we only keep its address
       if (photo) body.image = await uploadImage(photo);
       await api(product ? `/products/${product._id}` : "/products", {
@@ -180,26 +187,6 @@ export default function ProductForm({
           ))}
         </datalist>
 
-        {/* Barcode is optional: type it, or tap the scan button */}
-        <div className="flex items-end gap-2">
-          <div className="flex-1">
-            <Field
-              label="Barcode (optional)"
-              value={form.barcode}
-              onChange={set("barcode")}
-              inputMode="numeric"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => setScanning(true)}
-            aria-label="Scan barcode"
-            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground"
-          >
-            <ScanBarcode size={24} />
-          </button>
-        </div>
-
         <div className="grid grid-cols-2 gap-3">
           <Field
             label="Cost price (MK)"
@@ -222,6 +209,60 @@ export default function ProductForm({
             required
           />
         </div>
+
+        {/* Barcode sits near the end with the scan-count, so nothing important
+            is left below while counting units. Optional, but recommended */}
+        <div className="flex items-end gap-2">
+          <div className="flex-1">
+            <Field
+              label="Barcode (optional)"
+              value={form.barcode}
+              onChange={set("barcode")}
+              inputMode="numeric"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setScanning(true)}
+            aria-label="Scan barcode"
+            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground"
+          >
+            <ScanBarcode size={24} />
+          </button>
+        </div>
+        {!product && !form.barcode.trim() && (
+          <p className="rounded-xl bg-amber-100 p-3 text-sm text-amber-800">
+            Recommended: add a barcode — when selling you just scan the item
+            instead of searching for it.
+          </p>
+        )}
+
+        {/* Opening stock: type it, or count the units by scanning. Edit mode
+            leaves stock to Stock In / Stock Take, so both stay hidden there */}
+        {!product && (
+          <>
+            <Field
+              label="Opening quantity (pcs)"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              placeholder="e.g. 40"
+            />
+            <ScanCounter
+              barcode={form.barcode}
+              target={Number(quantity) || 0}
+              count={scanned}
+              onCount={setScanned}
+            />
+            {scanned > 0 && scanned !== (Number(quantity) || 0) && (
+              <p className="rounded-xl bg-secondary p-3 text-center text-sm">
+                Scanned {scanned} but quantity is {Number(quantity) || 0}
+              </p>
+            )}
+          </>
+        )}
 
         {error && (
           <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">

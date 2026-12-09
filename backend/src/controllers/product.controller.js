@@ -1,4 +1,5 @@
 const Product = require("../models/Product");
+const StockIn = require("../models/StockIn");
 const recovery = require("../utils/recovery");
 const { getLowStockThreshold } = require("../utils/settings");
 
@@ -17,6 +18,14 @@ const handleError = (err, res) => {
 exports.createProduct = async (req, res) => {
   try {
     const data = { ...req.body };
+    // Opening quantity from the form becomes the starting stock right away
+    let opening = 0;
+    if ("quantity" in data) {
+      const qty = Number(data.quantity);
+      opening = Number.isFinite(qty) && qty > 0 ? Math.floor(qty) : 0;
+      delete data.quantity;
+    }
+    data.currentStock = opening;
     // An empty barcode must not be saved, or two drinks would clash
     if (!data.barcode) delete data.barcode;
     if (
@@ -25,6 +34,19 @@ exports.createProduct = async (req, res) => {
     )
       delete data.image;
     const product = await Product.create(data);
+
+    // Opening stock also counts as a delivery, so reports stay consistent
+    if (opening > 0) {
+      await StockIn.create({
+        product: product._id,
+        crates: 0,
+        bottles: opening,
+        quantity: opening,
+        note: "Opening stock",
+        createdBy: req.user._id,
+      });
+    }
+
     res.status(201).json({ success: true, data: product });
   } catch (err) {
     handleError(err, res);

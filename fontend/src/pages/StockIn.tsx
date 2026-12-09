@@ -6,6 +6,7 @@ import type { Product } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 import ProductSelect from "@/components/ProductSelect";
+import ScanCounter from "@/components/ScanCounter";
 import Thumb from "@/components/Thumb";
 
 export default function StockIn() {
@@ -14,6 +15,8 @@ export default function StockIn() {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [selected, setSelected] = useState<Product | null>(null);
   const [quantity, setQuantity] = useState("");
+  // Units counted by the optional scanner; the quantity field stays the truth
+  const [scanned, setScanned] = useState(0);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -40,6 +43,7 @@ export default function StockIn() {
     const p = products.find((x) => x._id === id);
     if (p) {
       setSelected(p);
+      setScanned(0);
       setMessage("");
     }
     setParams({}, { replace: true });
@@ -68,6 +72,7 @@ export default function StockIn() {
       // Clear the form for the next delivery
       setSelected(null);
       setQuantity("");
+      setScanned(0);
       setNote("");
       load();
     } catch (err) {
@@ -103,6 +108,7 @@ export default function StockIn() {
           products={products}
           onPick={(p) => {
             setSelected(p);
+            setScanned(0);
             setMessage("");
           }}
         />
@@ -125,7 +131,10 @@ export default function StockIn() {
             </div>
             <button
               type="button"
-              onClick={() => setSelected(null)}
+              onClick={() => {
+                setSelected(null);
+                setScanned(0);
+              }}
               className="text-sm font-medium text-muted-foreground underline"
             >
               Change
@@ -141,6 +150,12 @@ export default function StockIn() {
             onChange={(e) => setQuantity(e.target.value)}
             placeholder="e.g. 24"
             autoFocus
+          />
+          <ScanCounter
+            barcode={selected.barcode}
+            target={total}
+            count={scanned}
+            onCount={setScanned}
           />
           <Field
             label="Note (optional)"
