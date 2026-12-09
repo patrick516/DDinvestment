@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import { api, clearToken } from "@/lib/api";
 import type { User } from "@/types";
 import BigButton from "@/components/BigButton";
-import Field from "@/components/Field";
 import Logo from "@/components/Logo";
+import PasswordInput from "@/components/PasswordInput";
 
 // Shown instead of the app until a new person chooses their own password
 export default function ForcePasswordChange({
@@ -55,18 +55,16 @@ export default function ForcePasswordChange({
             time you log in.
           </p>
         </header>
-        <Field
+        <PasswordInput
           label="New password (6 or more characters)"
-          type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
           minLength={6}
           autoComplete="new-password"
         />
-        <Field
+        <PasswordInput
           label="Confirm new password"
-          type="password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           required

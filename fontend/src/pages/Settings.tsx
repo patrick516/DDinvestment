@@ -1,20 +1,18 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { KeyRound, Plus, Power } from "lucide-react";
 import { api } from "@/lib/api";
 import type { LayoutContext, User } from "@/types";
 import AddUserSheet from "@/components/AddUserSheet";
 import BigButton from "@/components/BigButton";
-import Field from "@/components/Field";
 
 export default function Settings() {
   const { user: me } = useOutletContext<LayoutContext>();
   // null = still loading
   const [users, setUsers] = useState<User[] | null>(null);
   const [adding, setAdding] = useState(false);
-  // The person whose password is being reset
+  // The person whose password is about to be reset to the default
   const [resetFor, setResetFor] = useState<User | null>(null);
-  const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -45,22 +43,18 @@ export default function Settings() {
     }
   };
 
-  // Save a new password for the person chosen in the reset window
-  const reset = async (e: FormEvent) => {
-    e.preventDefault();
+  // Put the chosen person back on the default password (one click after confirming)
+  const reset = async () => {
     if (!resetFor) return;
     setError("");
     setLoading(true);
     try {
-      await api(`/auth/users/${resetFor.id}/password`, {
-        method: "PUT",
-        body: JSON.stringify({ newPassword }),
-      });
+      await api(`/auth/users/${resetFor.id}/password`, { method: "PUT" });
       setMessage(
-        `New password saved for ${resetFor.fullName}. Tell them to change it in Profile.`,
+        `Password for ${resetFor.fullName} reset to the default. They must choose a new one at next login.`,
       );
       setResetFor(null);
-      setNewPassword("");
+      load();
     } catch (err) {
       onError(err);
     } finally {
@@ -127,6 +121,13 @@ export default function Settings() {
               <p className="truncate text-sm text-muted-foreground">
                 {u.email}
               </p>
+              {/* Only shown while they are still on the temporary password.
+                  Once they choose their own, it never appears again. */}
+              {u.usingDefaultPassword && (
+                <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                  Password: 12345678
+                </p>
+              )}
             </div>
             <span
               className={`rounded-full px-3 py-1 text-xs font-semibold ${u.role === "owner" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700"}`}
@@ -138,13 +139,15 @@ export default function Settings() {
                 Switched off
               </span>
             )}
-            {/* You cannot switch off yourself. Passwords can be reset only for attendants */}
+            {/* You cannot switch off yourself. The key puts a person back on
+                the default password; the owner never types a password for them */}
             {!isMe && (
               <div className="flex gap-1">
                 {u.role === "attendant" && (
                   <button
                     onClick={() => setResetFor(u)}
-                    aria-label="Reset password"
+                    aria-label="Reset password to default"
+                    title="Reset password to default"
                     className="flex h-10 w-10 items-center justify-center rounded-xl hover:bg-accent"
                   >
                     <KeyRound size={18} />
@@ -178,37 +181,25 @@ export default function Settings() {
 
       {resetFor && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center">
-          <form
-            onSubmit={reset}
-            className="glass w-full max-w-sm space-y-4 !bg-white/95 p-5"
-          >
-            <h2 className="text-lg font-bold">
-              New password for {resetFor.fullName}
-            </h2>
-            <Field
-              label="New password (6 or more characters)"
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-              minLength={6}
-              autoComplete="new-password"
-              autoFocus
-            />
-            <BigButton type="submit" loading={loading}>
-              Save password
+          <div className="glass w-full max-w-sm space-y-4 !bg-white/95 p-5">
+            <h2 className="text-lg font-bold">Reset password</h2>
+            <p className="text-sm text-muted-foreground">
+              Put <span className="font-semibold">{resetFor.fullName}</span>{" "}
+              back on the default password{" "}
+              <span className="font-semibold text-foreground">12345678</span>.
+              They will be forced to choose their own password at next login.
+            </p>
+            <BigButton onClick={reset} loading={loading}>
+              Reset to default
             </BigButton>
             <button
               type="button"
-              onClick={() => {
-                setResetFor(null);
-                setNewPassword("");
-              }}
+              onClick={() => setResetFor(null)}
               className="w-full py-1 text-sm text-muted-foreground"
             >
               Cancel
             </button>
-          </form>
+          </div>
         </div>
       )}
     </div>

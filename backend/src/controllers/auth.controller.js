@@ -95,10 +95,18 @@ exports.me = (req, res) => {
   res.json({ success: true, user: safeUser(req.user) });
 };
 
-// GET /api/auth/users: the owner sees everyone, for the Settings screen
+// GET /api/auth/users: the owner sees everyone, for the Settings screen.
+// Also tells whether each person is still on the temporary password, so the
+// app can show it. The hash itself never leaves the server.
 exports.listUsers = async (req, res) => {
-  const users = await User.find().select("-password").sort({ createdAt: 1 });
-  res.json({ success: true, data: users.map(safeUser) });
+  const users = await User.find().sort({ createdAt: 1 });
+  const data = await Promise.all(
+    users.map(async (u) => ({
+      ...safeUser(u),
+      usingDefaultPassword: await bcrypt.compare(DEFAULT_PASSWORD, u.password),
+    })),
+  );
+  res.json({ success: true, data });
 };
 
 // POST /api/auth/users: the owner adds an attendant (or another owner) from Settings
@@ -186,16 +194,10 @@ exports.setActive = async (req, res) => {
   }
 };
 
-// PUT /api/auth/users/:id/password: the owner sets a new password for an attendant who forgot theirs
+// PUT /api/auth/users/:id/password: the owner resets a person back to the
+// default password with one click. The person must choose their own next login.
 exports.resetPassword = async (req, res) => {
   try {
-    const { newPassword } = req.body;
-    if (!newPassword || newPassword.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: "Password must be at least 6 characters",
-      });
-    }
     const user = await User.findById(req.params.id);
     if (!user)
       return res
@@ -208,11 +210,13 @@ exports.resetPassword = async (req, res) => {
         message: "You cannot reset another owner's password",
       });
     }
-    // When the owner resets someone else's password, that person must choose their own next
-    user.mustChangePassword = String(user._id) !== String(req.user._id);
-    user.password = await bcrypt.hash(newPassword, 10);
+    user.password = await bcrypt.hash(DEFAULT_PASSWORD, 10);
+    user.mustChangePassword = true;
     await user.save();
-    res.json({ success: true });
+    res.json({
+      success: true,
+      message: "Password reset to the default. They must choose a new one at next login.",
+    });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }

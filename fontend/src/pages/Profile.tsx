@@ -6,6 +6,7 @@ import type { LayoutContext, User } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 import InstallApp from "@/components/InstallApp";
+import PasswordInput from "@/components/PasswordInput";
 
 // The form for name and email. It starts with her current details
 function DetailsForm({ user, onSaved }: { user: User; onSaved: () => void }) {
@@ -191,27 +192,24 @@ function PasswordForm() {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Field
+      <PasswordInput
         label="Current password"
-        type="password"
         value={form.currentPassword}
         onChange={set("currentPassword")}
         required
         autoComplete="current-password"
       />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field
+        <PasswordInput
           label="New password (6 or more)"
-          type="password"
           value={form.newPassword}
           onChange={set("newPassword")}
           required
           minLength={6}
           autoComplete="new-password"
         />
-        <Field
+        <PasswordInput
           label="Confirm new password"
-          type="password"
           value={form.confirm}
           onChange={set("confirm")}
           required

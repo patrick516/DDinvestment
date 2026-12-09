@@ -7,6 +7,8 @@ export type User = {
   role: "owner" | "attendant";
   isActive: boolean;
   mustChangePassword?: boolean;
+  // True while the person is still on the temporary password 12345678
+  usingDefaultPassword?: boolean;
   createdAt: string;
 };
 
