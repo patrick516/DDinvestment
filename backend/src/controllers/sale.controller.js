@@ -91,7 +91,45 @@ exports.createSale = async (req, res) => {
   const stockTaken = [];
   const batchTaken = [];
   const poolTaken = [];
-  try {
+
+  // Give everything back: the pool, then the batches, then the stock
+  const undo = async () => {
+    await Promise.all(
+      poolTaken.map((p) =>
+        Product.findOneAndUpdate(
+          { _id: p.id, openShots: p.now },
+          {
+            $set: {
+              openShots: p.was.openShots,
+              shotLayers: p.was.shotLayers,
+            },
+          },
+        ),
+      ),
+    );
+    await Promise.all(
+      batchTaken.map((b) =>
+        StockBatch.findByIdAndUpdate(b.id, { $inc: invert(b.inc) }),
+      ),
+    );
+    await Promise.all(
+      stockTaken.map((s) =>
+        Product.findByIdAndUpdate(s.id, {
+          $inc: { currentStock: s.quantity },
+        }),
+      ),
+    );
+  };
+  // Forget an attempt that was already given back
+  const forget = () => {
+    lines.length = 0;
+    stockTaken.length = 0;
+    batchTaken.length = 0;
+    poolTaken.length = 0;
+  };
+
+  // Sell every line of this checkout, oldest batch first
+  const runItems = async () => {
     for (const { productId, unit, quantity } of wanted.values()) {
       if (unit === "shot") {
         // ---- Shots: use the open pool first, open bottles when it runs dry
@@ -150,9 +188,20 @@ exports.createSale = async (req, res) => {
             `Stock for ${read.name} changed while selling. Try again.`,
           );
         }
-        // One safe step: change the pool only if it is still what we read
+        // One safe step: change the pool only if it is still what we read.
+        // Items saved before the shots feature have no openShots stored at
+        // all, and MongoDB does not match {openShots: 0} against a missing
+        // field, so an absent field must count as an empty pool too.
         const updated = await Product.findOneAndUpdate(
-          { _id: productId, openShots: before.openShots },
+          {
+            _id: productId,
+            $or: [
+              { openShots: before.openShots },
+              ...(before.openShots === 0
+                ? [{ openShots: { $exists: false } }]
+                : []),
+            ],
+          },
           { $set: { openShots: afterPool, shotLayers: drawn.layers } },
           { new: true },
         );
@@ -161,7 +210,17 @@ exports.createSale = async (req, res) => {
             `Stock for ${read.name} changed while selling. Try again.`,
           );
         }
-        poolTaken.push({ id: read._id, now: afterPool, was: before });
+        poolTaken.push({
+          id: read._id,
+          now: afterPool,
+          // Plain copies: a rollback must never write back live documents
+          was: {
+            openShots: before.openShots,
+            shotLayers: before.shotLayers.map((l) =>
+              l && typeof l.toObject === "function" ? l.toObject() : l,
+            ),
+          },
+        });
 
         // The bottles these shots came from record what they earned
         const byBatch = new Map();
@@ -241,6 +300,27 @@ exports.createSale = async (req, res) => {
       }
       lines.push({ product, unit, quantity, allocations, cogs });
     }
+  };
+
+  try {
+    // Two phones can pour at the same moment: the loser gives everything
+    // back and starts over with fresh numbers, so the shopkeeper never
+    // sees "Try again" for a race that lasted milliseconds.
+    let saved = false;
+    for (let attempt = 1; attempt <= 3 && !saved; attempt++) {
+      forget();
+      try {
+        await runItems();
+        saved = true;
+      } catch (err) {
+        await undo();
+        forget();
+        const transient = String(err.message).includes(
+          "changed while selling",
+        );
+        if (!transient || attempt === 3) throw err;
+      }
+    }
 
     // Everything was available: save one sale record per item
     const batch = new mongoose.Types.ObjectId();
@@ -285,32 +365,9 @@ exports.createSale = async (req, res) => {
     const total = sales.reduce((sum, s) => sum + s.total, 0);
     res.status(201).json({ success: true, total, data: sales });
   } catch (err) {
-    // Something failed: give back the pool, then the batches, then the stock
-    await Promise.all(
-      poolTaken.map((p) =>
-        Product.findOneAndUpdate(
-          { _id: p.id, openShots: p.now },
-          {
-            $set: {
-              openShots: p.was.openShots,
-              shotLayers: p.was.shotLayers,
-            },
-          },
-        ),
-      ),
-    );
-    await Promise.all(
-      batchTaken.map((b) =>
-        StockBatch.findByIdAndUpdate(b.id, { $inc: invert(b.inc) }),
-      ),
-    );
-    await Promise.all(
-      stockTaken.map((s) =>
-        Product.findByIdAndUpdate(s.id, {
-          $inc: { currentStock: s.quantity },
-        }),
-      ),
-    );
+    // Something failed after the retries: give back the pool, then the
+    // batches, then the stock (an empty list here is already undone)
+    await undo();
     res.status(400).json({ success: false, message: err.message });
   }
 };

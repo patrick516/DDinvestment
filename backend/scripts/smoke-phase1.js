@@ -435,6 +435,49 @@ const run = async () => {
     );
     ok("shot breakdown: 20 shots earned MK 1,333 more than bottles");
 
+    // --- a legacy item with no pool fields stored: shots still sell ----
+    // Production items saved before the shots feature have no openShots
+    // field at all, and {openShots: 0} does not match a missing field.
+    const legacy2 = await api("/products", {
+      method: "POST",
+      token,
+      body: {
+        name: "Legacy Lager",
+        category: "Beer",
+        costPrice: 2500,
+        sellingPrice: 3500,
+        sellByShots: true,
+        shotsPerBottle: 24,
+        shotPrice: 200,
+        quantity: 3,
+      },
+    });
+    assert.equal(legacy2.status, 201, "legacy shot item created");
+    await mongoose.connect(DB);
+    await mongoose.connection.collection("products").updateOne(
+      { _id: new mongoose.Types.ObjectId(legacy2.data._id) },
+      { $unset: { openShots: "", shotLayers: "" } },
+    );
+    await mongoose.disconnect();
+    const ls = await api("/sales", {
+      method: "POST",
+      token,
+      body: {
+        items: [{ productId: legacy2.data._id, quantity: 2, unit: "shot" }],
+      },
+    });
+    assert.equal(
+      ls.status,
+      201,
+      `legacy shot sale must work: ${JSON.stringify(ls)}`,
+    );
+    const lsRow = (await api("/products", { token })).data.find(
+      (p) => p._id === legacy2.data._id,
+    );
+    assert.equal(lsRow.currentStock, 2, "one bottle opened");
+    assert.equal(lsRow.openShots, 22, "pool created: 24 - 2");
+    ok("legacy item with no stored pool sells shots (the production bug)");
+
     console.log("\nPhase 1 + 2 smoke test passed.");
   } finally {
     server.kill("SIGTERM");

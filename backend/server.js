@@ -5,6 +5,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
 const connectDB = require("./src/config/db");
+const Product = require("./src/models/Product");
 const { protect, allow } = require("./src/middleware/auth");
 const { hideCost } = require("./src/middleware/hideCost");
 const app = express();
@@ -102,7 +103,21 @@ app.use((err, req, res, next) => {
   res.status(status).json({ success: false, message: err.message });
 });
 // First connect to the database, and only then start the server
-connectDB().then(() => {
+connectDB().then(async () => {
+  // Items saved before the shots feature have no open pool stored at all.
+  // Give them an empty one, or shot sales on those items cannot match.
+  try {
+    await Product.updateMany(
+      { openShots: { $exists: false } },
+      { $set: { openShots: 0 } },
+    );
+    await Product.updateMany(
+      { shotLayers: { $exists: false } },
+      { $set: { shotLayers: [] } },
+    );
+  } catch (err) {
+    console.error("Could not fix open shot pools:", err.message);
+  }
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });
