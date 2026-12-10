@@ -23,8 +23,41 @@ export type Product = {
   costPrice: number;
   sellingPrice: number;
   currentStock: number;
+  // What the bottles on the shelf really cost, counted batch by batch.
+  // Owners only: the server strips it for attendants.
+  stockCost?: number;
   image?: string;
   isActive: boolean;
+  // Selling by the shot: the shot price is one more ordinary field, and the
+  // open pool holds shots poured from bottles that are already open
+  sellByShots?: boolean;
+  shotsPerBottle?: number;
+  shotPrice?: number;
+  openShots?: number;
+};
+
+// One delivery (or the opening stock) of one item, as the Purchases report shows it
+export type PurchaseBatch = {
+  _id: string;
+  productId: string;
+  name: string;
+  size: string;
+  // The first delivery of an item is its Batch 1, always
+  batchNo: number;
+  type: "opening" | "purchase" | "adjustment";
+  date: string;
+  // Bottles this delivery brought in, and what one of them cost
+  quantity: number;
+  costPerBottle: number;
+  // What is left on the shelf from this batch
+  remaining: number;
+  soldBottles: number;
+  soldShots: number;
+  revenue: number;
+  cogs: number;
+  // What this delivery has earned so far
+  profit: number;
+  note?: string;
 };
 export type LayoutContext = {
   user: User | null;
@@ -72,6 +105,8 @@ export type StockRow = {
   size: string;
   category: string;
   currentStock: number;
+  // Shots poured from bottles that are already open, for items sold by the shot
+  openShots?: number;
   bottlesPerCrate: number;
   low: boolean;
   cost: number;
@@ -176,6 +211,19 @@ export type DashLow = {
   currentStock: number;
 };
 
+// One drink's shot sales today: what they earned, and what the same
+// bottles would have fetched whole
+export type DashShotSale = {
+  productId: string;
+  name: string;
+  size: string;
+  image?: string;
+  shots: number;
+  earned: number;
+  asBottles: number;
+  difference: number;
+};
+
 // Yesterday's business day (6 AM to 6 AM), offered to the owner as a report
 export type DashBrief = {
   day: string;
@@ -209,8 +257,9 @@ export type Dashboard = {
     revenueVsYesterday?: number | null;
     yesterdaySoFar?: { revenue: number; profit: number };
   };
-  hours?: { hour: number; revenue: number; pieces: number }[];
   best: DashBest[];
+  // Owners only: which drinks earned most from shots today
+  shotSales?: DashShotSale[];
   recent?: {
     time: string;
     by: string;

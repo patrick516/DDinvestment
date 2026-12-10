@@ -6,6 +6,13 @@ const HIDDEN = new Set([
   "missingCost",
   "shortageCost",
   "recovery",
+  // Batch costs and where each sale took its stock from
+  "costPerBottle",
+  "allocations",
+  "unitCost",
+  "cogs",
+  "stockCost",
+  "shotLayers",
 ]);
 
 // Walk through the data and drop the secret fields

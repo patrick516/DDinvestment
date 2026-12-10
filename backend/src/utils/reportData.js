@@ -4,6 +4,7 @@ const StockCount = require("../models/StockCount");
 const Product = require("../models/Product");
 const getRange = require("./dateRange");
 const { getLowStockThreshold } = require("./settings");
+const { stockValue, loadStockBatches } = require("./stockValue");
 
 const DAY = 24 * 60 * 60 * 1000;
 // A percentage with one decimal, e.g. 25.5. Returns 0 when there is nothing to divide by
@@ -142,11 +143,14 @@ exports.buildSummary = async (query) => {
     : { $or: [{ isActive: true }, { _id: { $in: [...now.keys()] } }] };
   const [products, lowThreshold] = await Promise.all([
     Product.find(filter).select(
-      "name size category currentStock bottlesPerCrate costPrice sellingPrice isActive",
+      "name size category currentStock bottlesPerCrate costPrice sellingPrice isActive openShots shotPrice shotLayers",
     ),
     getLowStockThreshold(),
   ]);
   const info = new Map(products.map((p) => [String(p._id), p]));
+  // The shelf stock, counted batch by batch so every bottle keeps the cost
+  // of the delivery it came from
+  const batchMap = await loadStockBatches(products.map((p) => p._id));
 
   // One row per item that sold, most profitable first
   const rows = [...now.values()]
@@ -178,18 +182,22 @@ exports.buildSummary = async (query) => {
       const daysLeft =
         sold > 0 ? Math.round(p.currentStock / (sold / days)) : null;
       let status = "steady";
-      if (p.currentStock === 0) status = "out";
+      // Only out when the shelf is empty AND the open shot pool has nothing
+      // left to pour: shots keep an item selling after the last bottle
+      if (p.currentStock === 0 && (p.openShots || 0) === 0) status = "out";
       else if (sold === 0) status = "stuck";
       else if (daysLeft > 90) status = "slow";
       else if (daysLeft <= 30) status = "fast";
-      const cost = p.currentStock * p.costPrice;
-      const value = p.currentStock * p.sellingPrice;
+      const worth = stockValue(p, batchMap.get(String(p._id)));
+      const cost = worth.cost;
+      const value = worth.value;
       return {
         productId: String(p._id),
         name: p.name,
         size: p.size,
         category: p.category,
         currentStock: p.currentStock,
+        openShots: p.openShots || 0,
         bottlesPerCrate: p.bottlesPerCrate,
         low: p.currentStock <= lowThreshold,
         cost,

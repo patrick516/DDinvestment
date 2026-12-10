@@ -1,5 +1,5 @@
 import { crateText, money } from "@/lib/format";
-import type { ReportRow, StockRow } from "@/types";
+import type { PurchaseBatch, ReportRow, StockRow } from "@/types";
 
 // The words and colours of each stock status
 const statusInfo: Record<StockRow["status"], { label: string; cls: string }> = {
@@ -156,7 +156,8 @@ export function StockByItem({ rows }: { rows: StockRow[] }) {
                 {r.name} {r.size}
               </p>
               <p className="text-xs text-muted-foreground">
-                {crateText(r.currentStock)} · cost{" "}
+                {crateText(r.currentStock)}
+                {r.openShots ? ` · ${r.openShots} shots open` : ""} · cost{" "}
                 {money(r.cost)} · worth {money(r.value)}
               </p>
             </div>
@@ -180,6 +181,104 @@ export function StockByItem({ rows }: { rows: StockRow[] }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
+// What to call the batches that were not a normal delivery
+const kindLabel: Record<PurchaseBatch["type"], string> = {
+  purchase: "",
+  opening: "Opening stock",
+  adjustment: "Adjustment",
+};
+
+// Every delivery on its own, grouped under its item, oldest first.
+// Answers "our first purchase made this profit".
+export function PurchasesList({ rows }: { rows: PurchaseBatch[] }) {
+  // Group the batches under the item they belong to
+  const groups: {
+    key: string;
+    name: string;
+    size: string;
+    batches: PurchaseBatch[];
+  }[] = [];
+  for (const r of rows) {
+    let g = groups.find((x) => x.key === r.productId);
+    if (!g) {
+      g = { key: r.productId, name: r.name, size: r.size, batches: [] };
+      groups.push(g);
+    }
+    g.batches.push(r);
+  }
+
+  if (rows.length === 0) {
+    return (
+      <p className="glass p-6 text-center text-muted-foreground">
+        No deliveries in this period.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {groups.map((g) => (
+        <section key={g.key} className="glass overflow-hidden !rounded-2xl">
+          <h3 className="border-b border-border/60 p-4 font-bold">
+            {g.name} {g.size}
+          </h3>
+          {g.batches.map((b) => {
+            const done = b.remaining === 0;
+            const sold = [
+              `${b.soldBottles} sold`,
+              b.soldShots > 0 ? `${b.soldShots} shots` : "",
+            ]
+              .filter(Boolean)
+              .join(" + ");
+            return (
+              <div
+                key={b._id}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 p-4 odd:bg-amber-50/70"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 font-semibold">
+                    Batch {b.batchNo}
+                    {kindLabel[b.type] && (
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                        {kindLabel[b.type]}
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {fmtDate(b.date)} · {b.quantity} bottles at{" "}
+                    {money(b.costPerBottle)} each
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {sold} · {done ? "nothing left" : `${b.remaining} left`}
+                    {b.note ? ` · ${b.note}` : ""}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p
+                    className={`font-bold ${b.profit < 0 ? "text-red-700" : "text-emerald-700"}`}
+                  >
+                    {money(b.profit)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {done ? "made in total" : "profit so far"}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      ))}
     </div>
   );
 }

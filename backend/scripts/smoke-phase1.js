@@ -1,0 +1,451 @@
+// Phase 1 + 2 end-to-end smoke test: batches, FIFO selling, stock take,
+// purchases report, stock value, and selling by shots (open pool, bottle
+// opening, exact shot costs), all over real HTTP against a throwaway
+// database. The real database is never touched.
+//
+// Run it with:  npm run smoke   (from the backend folder)
+const { spawn, execFileSync } = require("node:child_process");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const mongoose = require("mongoose");
+
+const DB = "mongodb://127.0.0.1:27017/dk-liquior-smoke";
+const PORT = 5099;
+const BASE = `http://127.0.0.1:${PORT}/api`;
+const ROOT = path.join(__dirname, "..");
+
+const api = async (route, { method = "GET", token, body } = {}) => {
+  const res = await fetch(BASE + route, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  return { status: res.status, ...json };
+};
+
+const ok = (label) => console.log(`  ok  ${label}`);
+
+const waitUntilHealthy = async () => {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${PORT}/health`);
+      if (res.ok) return;
+    } catch {
+      // server not up yet
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error("Server did not start");
+};
+
+const run = async () => {
+  const server = spawn("node", ["server.js"], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      MONGODB_URI: DB,
+      PORT: String(PORT),
+      JWT_SECRET: "smoke-test-secret",
+      CORS_ORIGINS: "",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  server.stdout.on("data", () => {});
+  server.stderr.on("data", (d) => process.stderr.write(d));
+
+  try {
+    await waitUntilHealthy();
+    console.log("Server is up on the smoke database.");
+
+    // --- owner account ---------------------------------------------------
+    const setup = await api("/auth/setup", {
+      method: "POST",
+      body: {
+        firstName: "Test",
+        lastName: "Owner",
+        email: "owner@smoke.test",
+        password: "password1",
+      },
+    });
+    assert.equal(setup.status, 201, "owner setup");
+    const token = setup.token;
+    ok("owner account created");
+
+    // --- opening stock: 10 bottles at 30,000 ----------------------------
+    const p1 = await api("/products", {
+      method: "POST",
+      token,
+      body: {
+        name: "Old Whisky",
+        category: "Spirits",
+        costPrice: 30000,
+        sellingPrice: 40000,
+        quantity: 10,
+      },
+    });
+    assert.equal(p1.status, 201, `product created: ${JSON.stringify(p1)}`);
+    const whisky = p1.data;
+    assert.equal(whisky.currentStock, 10);
+    ok("opening stock 10 pcs recorded");
+
+    // --- sell 7, all from the opening batch -----------------------------
+    const s1 = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: whisky._id, quantity: 7 }] },
+    });
+    assert.equal(s1.status, 201, "first sale");
+    assert.equal(s1.data[0].profit, 7 * (40000 - 30000), "profit of first 7");
+    ok("sold 7 at the opening cost (profit MK 70,000)");
+
+    // --- top up: 5 bottles at 33,000 ------------------------------------
+    const in1 = await api("/stock-in", {
+      method: "POST",
+      token,
+      body: { productId: whisky._id, quantity: 5, costPerBottle: 33000 },
+    });
+    assert.equal(in1.status, 201, "stock in");
+    assert.equal(in1.data.currentStock, 8, "8 bottles after top up");
+    ok("top-up 5 pcs at MK 33,000, stock now 8");
+
+    // --- the shelf still knows both costs --------------------------------
+    const list = await api("/products", { token });
+    const row = list.data.find((p) => p._id === whisky._id);
+    assert.equal(row.costPrice, 33000, "last cost follows the newest delivery");
+    assert.equal(row.stockCost, 3 * 30000 + 5 * 33000, "stock valued by batch");
+    ok("stock cost is 3x30,000 + 5x33,000 = MK 255,000");
+
+    // --- sell 4: 3 from the old batch, 1 from the new -------------------
+    const s2 = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: whisky._id, quantity: 4 }] },
+    });
+    assert.equal(s2.status, 201, "second sale");
+    const line = s2.data[0];
+    assert.equal(line.costPrice, (3 * 30000 + 33000) / 4, "exact average cost");
+    assert.equal(line.profit, 4 * 40000 - (3 * 30000 + 33000), "exact profit");
+    assert.equal(line.allocations.length, 2, "two batches on one sale");
+    assert.equal(line.allocations[0].quantity, 3);
+    assert.equal(line.allocations[0].unitCost, 30000);
+    assert.equal(line.allocations[1].quantity, 1);
+    assert.equal(line.allocations[1].unitCost, 33000);
+    ok("sold 4 across both batches: cost MK 30,750 each, profit MK 37,000");
+
+    // --- not enough stock is refused, stock unchanged --------------------
+    const bad = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: whisky._id, quantity: 5 }] },
+    });
+    assert.equal(bad.status, 400, "oversell refused");
+    const after = await api("/products", { token });
+    assert.equal(
+      after.data.find((p) => p._id === whisky._id).currentStock,
+      4,
+      "stock untouched after refused sale",
+    );
+    ok("overselling is refused and stock stays 4");
+
+    // --- purchases report ------------------------------------------------
+    const pur = await api("/reports/purchases?period=year", { token });
+    assert.equal(pur.status, 200, "purchases endpoint");
+    assert.equal(pur.data.length, 2, "two batches");
+    const [b1, b2] = pur.data;
+    assert.equal(b1.batchNo, 1);
+    assert.equal(b1.quantity, 10);
+    assert.equal(b1.costPerBottle, 30000);
+    assert.equal(b1.remaining, 0, "first batch empty");
+    assert.equal(b1.soldBottles, 10);
+    assert.equal(b1.profit, 400000 - 300000, "first batch made 100,000");
+    assert.equal(b2.batchNo, 2);
+    assert.equal(b2.remaining, 4);
+    assert.equal(b2.soldBottles, 1);
+    assert.equal(b2.profit, 40000 - 33000, "second batch made 7,000 so far");
+    ok("purchases report: batch 1 made MK 100,000, batch 2 MK 7,000 so far");
+
+    // --- stock take: 1 missing, taken from the newest batch's cost -------
+    const count1 = await api("/stock-count", {
+      method: "POST",
+      token,
+      body: { productId: whisky._id, quantity: 3, note: "Broken" },
+    });
+    assert.equal(count1.status, 201, "stock take");
+    assert.equal(count1.data.shortage, 1);
+    assert.equal(count1.data.shortageCost, 33000, "missing piece at batch cost");
+    ok("stock take: 1 missing costs MK 33,000 (that batch's real cost)");
+
+    // --- stock take surplus becomes an adjustment batch ------------------
+    const count2 = await api("/stock-count", {
+      method: "POST",
+      token,
+      body: { productId: whisky._id, quantity: 4 },
+    });
+    assert.equal(count2.status, 201, "surplus count");
+    const pur2 = await api("/reports/purchases?period=year", { token });
+    const adj = pur2.data.find((b) => b.type === "adjustment");
+    assert.ok(adj, "adjustment batch created");
+    assert.equal(adj.quantity, 1);
+    assert.equal(adj.costPerBottle, 33000, "adjustment at the latest cost");
+    ok("surplus 1 became an adjustment batch at MK 33,000");
+
+    // --- dashboard stock value is batch by batch -------------------------
+    const dash = await api("/dashboard", { token });
+    const whiskyRow = dash.stock;
+    assert.equal(whiskyRow.pieces, 4, "4 pieces on the shelf");
+    assert.equal(whiskyRow.cost, 3 * 33000 + 1 * 33000, "batch-by-batch cost");
+    assert.equal(whiskyRow.value, 4 * 40000, "shelf value at selling price");
+    ok("dashboard stock: cost MK 132,000, worth MK 160,000");
+
+    // --- legacy item: migration script creates the opening batch ---------
+    const legacy = await api("/products", {
+      method: "POST",
+      token,
+      body: {
+        name: "Legacy Rum",
+        category: "Spirits",
+        costPrice: 20000,
+        sellingPrice: 25000,
+        quantity: 5,
+      },
+    });
+    assert.equal(legacy.status, 201);
+    // Simulate stock from before batches existed
+    await mongoose.connect(DB);
+    await mongoose.connection
+      .collection("stockbatches")
+      .deleteMany({ product: legacy.data._id });
+    await mongoose.disconnect();
+    execFileSync("node", ["scripts/create-opening-batches.js"], {
+      cwd: ROOT,
+      env: { ...process.env, MONGODB_URI: DB },
+      stdio: "pipe",
+    });
+    const pur3 = await api("/reports/purchases?period=year&productId=" + legacy.data._id, {
+      token,
+    });
+    assert.equal(pur3.data.length, 1, "migration made one opening batch");
+    assert.equal(pur3.data[0].type, "opening");
+    assert.equal(pur3.data[0].quantity, 5);
+    assert.equal(pur3.data[0].costPerBottle, 20000);
+    ok("migration created the opening batch for old stock");
+
+    // --- legacy item without migration: sale opens a batch by itself -----
+    const auto = await api("/products", {
+      method: "POST",
+      token,
+      body: {
+        name: "Auto Gin",
+        category: "Spirits",
+        costPrice: 15000,
+        sellingPrice: 20000,
+        quantity: 4,
+      },
+    });
+    assert.equal(auto.status, 201);
+    await mongoose.connect(DB);
+    await mongoose.connection
+      .collection("stockbatches")
+      .deleteMany({ product: auto.data._id });
+    await mongoose.disconnect();
+    const s3 = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: auto.data._id, quantity: 2 }] },
+    });
+    assert.equal(s3.status, 201, "sale on un-migrated stock still works");
+    assert.equal(s3.data[0].profit, 2 * (20000 - 15000), "cost never guessed");
+    ok("un-migrated stock sells at its real cost, batch created on the fly");
+
+    // --- attendants never see costs --------------------------------------
+    await api("/auth/users", {
+      method: "POST",
+      token,
+      body: {
+        firstName: "Test",
+        lastName: "Attendant",
+        email: "attendant@smoke.test",
+        role: "attendant",
+      },
+    });
+    const login = await api("/auth/login", {
+      method: "POST",
+      body: { email: "attendant@smoke.test", password: "12345678" },
+    });
+    assert.equal(login.status, 200, "attendant login");
+    // Everyone starts blocked until they leave the temporary password
+    const change = await api("/auth/password", {
+      method: "PUT",
+      token: login.token,
+      body: { newPassword: "smokepass1" },
+    });
+    assert.equal(change.status, 200, "attendant changes password");
+    const attProducts = await api("/products", { token: login.token });
+    assert.ok(
+      Array.isArray(attProducts.data),
+      `attendant products: ${JSON.stringify(attProducts)}`,
+    );
+    const attRow = attProducts.data.find((p) => p._id === whisky._id);
+    assert.equal(attRow.costPrice, undefined, "cost hidden from attendant");
+    assert.equal(attRow.stockCost, undefined, "stock cost hidden too");
+    ok("attendant sees no costs");
+
+    // --- selling by the shot -------------------------------------------
+    const shotItem = await api("/products", {
+      method: "POST",
+      token,
+      body: {
+        name: "Vodka Shot",
+        category: "Spirits",
+        costPrice: 6000,
+        sellingPrice: 8000,
+        sellByShots: true,
+        shotsPerBottle: 24,
+        shotPrice: 400,
+        quantity: 2,
+      },
+    });
+    assert.equal(shotItem.status, 201, "shot item created");
+    const vodka = shotItem.data;
+    assert.equal(vodka.currentStock, 2);
+    assert.equal(vodka.sellByShots, true, "shots flag saved");
+    assert.equal(vodka.shotsPerBottle, 24);
+    assert.equal(vodka.shotPrice, 400);
+    assert.equal(vodka.openShots, 0, "pool starts empty");
+    ok("shot item: 2 bottles, 24 shots each, MK 400 a shot");
+
+    // 5 shots: the pool is empty, so the server opens a bottle by itself
+    const s4 = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: vodka._id, quantity: 5, unit: "shot" }] },
+    });
+    assert.equal(s4.status, 201, "first shot sale");
+    assert.equal(s4.data[0].unit, "shot");
+    assert.equal(s4.data[0].costPrice, 6000 / 24, "cost per shot");
+    assert.equal(s4.data[0].profit, 5 * 400 - 5 * 250, "shot profit");
+    assert.equal(s4.data[0].allocations.length, 1, "one layer drawn");
+    assert.equal(s4.data[0].allocations[0].quantity, 5, "5 shots drawn");
+    const afterShots = await api("/products", { token });
+    const vRow = afterShots.data.find((p) => p._id === vodka._id);
+    assert.equal(vRow.currentStock, 1, "one bottle was opened");
+    assert.equal(vRow.openShots, 19, "24 - 5 left in the pool");
+    ok("5 shots poured: bottle opened itself, 19 left open");
+
+    // A whole bottle still sells the ordinary way, pool or no pool
+    const sb = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: vodka._id, quantity: 1, unit: "bottle" }] },
+    });
+    assert.equal(sb.status, 201, "bottle sale on shot item");
+    assert.equal(sb.data[0].profit, 8000 - 6000, "bottle profit");
+    const afterBottle = (await api("/products", { token })).data.find(
+      (p) => p._id === vodka._id,
+    );
+    assert.equal(afterBottle.currentStock, 0, "shelf now empty");
+    assert.equal(afterBottle.openShots, 19, "bottle sale leaves pool alone");
+    ok("one bottle sold the ordinary way (profit MK 2,000)");
+
+    // 15 more shots come straight from the open pool
+    const s5 = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: vodka._id, quantity: 15, unit: "shot" }] },
+    });
+    assert.equal(s5.status, 201, "pool-only shot sale");
+    assert.equal(s5.data[0].profit, 15 * 150, "same profit per shot");
+    const poolRow = (await api("/products", { token })).data.find(
+      (p) => p._id === vodka._id,
+    );
+    assert.equal(poolRow.currentStock, 0, "no bottles left");
+    assert.equal(poolRow.openShots, 4, "4 shots still open");
+    ok("15 shots from the pool: 4 left, shelf empty");
+
+    // The pool runs dry with no bottles on the shelf: refused, pool intact
+    const dry = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: vodka._id, quantity: 5, unit: "shot" }] },
+    });
+    assert.equal(dry.status, 400, "no shots, no bottles refused");
+    const dryRow = (await api("/products", { token })).data.find(
+      (p) => p._id === vodka._id,
+    );
+    assert.equal(dryRow.openShots, 4, "pool untouched after refusal");
+    assert.equal(dryRow.currentStock, 0, "shelf untouched after refusal");
+    ok("dry pool with no bottles is refused, pool stays 4");
+
+    // The batch knows it was poured: both bottles gone, 20 shots sold
+    const pur4 = await api(
+      "/reports/purchases?period=year&productId=" + vodka._id,
+      { token },
+    );
+    assert.equal(pur4.data.length, 1, "one opening batch");
+    const vb = pur4.data[0];
+    assert.equal(vb.quantity, 2, "started with 2 bottles");
+    assert.equal(vb.remaining, 0, "both bottles fully poured");
+    assert.equal(vb.soldBottles, 1, "one sold as a bottle");
+    assert.equal(vb.soldShots, 20, "twenty sold as shots");
+    assert.equal(vb.revenue, 8000 + 20 * 400, "bottle + shots money");
+    assert.equal(vb.cogs, 6000 + 20 * 250, "bottle + shots costs");
+    assert.equal(vb.profit, 5000, "the delivery made MK 5,000");
+    ok("purchases report: 20 shots + 1 bottle, profit MK 5,000");
+
+    // The open pool counts in the stock value, at cost and at price
+    const dash2 = await api("/dashboard", { token });
+    assert.equal(
+      dash2.stock.pieces,
+      11,
+      "pieces counts bottles only, shots are not pieces",
+    );
+    assert.equal(
+      dash2.stock.cost,
+      4 * 33000 + 5 * 20000 + 2 * 15000 + 4 * 250,
+      "shelf batches + 4 open shots at their real cost",
+    );
+    assert.equal(
+      dash2.stock.value,
+      4 * 40000 + 5 * 25000 + 2 * 20000 + 4 * 400,
+      "shelf + 4 open shots at the shot price",
+    );
+    ok("dashboard: the 4 open shots cost MK 1,000 and are worth MK 1,600");
+
+    // The dashboard breaks down today's shot sales per drink: what they
+    // earned, and what those same bottles would have fetched whole
+    assert.ok(Array.isArray(dash2.shotSales), "shot sales list is sent");
+    assert.equal(dash2.shotSales.length, 1, "only the vodka sold shots");
+    const vs = dash2.shotSales[0];
+    assert.equal(vs.productId, vodka._id, "the vodka tops the shot list");
+    assert.equal(vs.shots, 20, "20 shots sold today");
+    assert.equal(vs.earned, 8000, "shots earned MK 8,000");
+    assert.equal(
+      Math.round(vs.asBottles),
+      Math.round((20 / 24) * 8000),
+      "20 shots as whole bottles would fetch MK 6,667",
+    );
+    assert.equal(
+      Math.round(vs.difference),
+      Math.round(8000 - (20 / 24) * 8000),
+      "pouring earned MK 1,333 more than those bottles whole",
+    );
+    ok("shot breakdown: 20 shots earned MK 1,333 more than bottles");
+
+    console.log("\nPhase 1 + 2 smoke test passed.");
+  } finally {
+    server.kill("SIGTERM");
+    await mongoose.connect(DB);
+    await mongoose.connection.dropDatabase();
+    await mongoose.disconnect();
+    console.log("Smoke database dropped.");
+  }
+};
+
+run().catch((err) => {
+  console.error("\nSMOKE TEST FAILED:", err);
+  process.exit(1);
+});

@@ -8,11 +8,17 @@ import {
 } from "lucide-react";
 import { api, apiBlob } from "@/lib/api";
 import { money } from "@/lib/format";
-import type { LayoutContext, Product, ReportSummary } from "@/types";
+import type {
+  LayoutContext,
+  Product,
+  PurchaseBatch,
+  ReportSummary,
+} from "@/types";
 import Field from "@/components/Field";
 import StatCard from "@/components/StatCard";
 import {
   BestSellers,
+  PurchasesList,
   SalesByItem,
   SlowMovers,
   StockByItem,
@@ -52,7 +58,9 @@ export default function Reports() {
   const [products, setProducts] = useState<Product[]>([]);
   const [data, setData] = useState<ReportSummary | null>(null);
   // Which list is open under the cards
-  const [tab, setTab] = useState<"sales" | "stock">("sales");
+  const [tab, setTab] = useState<"sales" | "stock" | "purchases">("sales");
+  // The Purchases list loads only when its tab is opened
+  const [purchases, setPurchases] = useState<PurchaseBatch[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"analysis" | "saved">("analysis");
@@ -89,6 +97,16 @@ export default function Reports() {
       .then(setData)
       .catch(onError);
   }, [period, from, to, productId]);
+
+  // Every delivery on its own, loaded when the Purchases tab is opened
+  useEffect(() => {
+    if (tab !== "purchases") return;
+    if (period === "custom" && !from) return;
+    setError("");
+    api<{ data: PurchaseBatch[] }>(`/reports/purchases?${query()}`)
+      .then((r) => setPurchases(r.data))
+      .catch(onError);
+  }, [tab, period, from, to, productId]);
 
   // Download the PDF: ask for it with the token, then save it on the phone
   const download = async () => {
@@ -343,22 +361,28 @@ export default function Reports() {
             <SlowMovers rows={data.slow} />
           </div>
 
-          {/* Two lists: what sold, and what is left */}
-          <div className="flex gap-2">
-            {(["sales", "stock"] as const).map((k) => (
+          {/* Three lists: what sold, what is left, and every delivery */}
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {(
+              [
+                ["sales", "Sales by item"],
+                ["stock", "Stock by item"],
+                ["purchases", "Purchases"],
+              ] as const
+            ).map(([k, label]) => (
               <button
                 key={k}
                 onClick={() => setTab(k)}
-                className={`rounded-full px-5 py-2 text-sm font-medium transition ${tab === k ? "bg-primary text-primary-foreground" : "glass !rounded-full"}`}
+                className={`shrink-0 rounded-full px-5 py-2 text-sm font-medium transition ${tab === k ? "bg-primary text-primary-foreground" : "glass !rounded-full"}`}
               >
-                {k === "sales" ? "Sales by item" : "Stock by item"}
+                {label}
               </button>
             ))}
           </div>
-          {tab === "sales" ? (
-            <SalesByItem rows={data.rows} />
-          ) : (
-            <StockByItem rows={data.stock.data} />
+          {tab === "sales" && <SalesByItem rows={data.rows} />}
+          {tab === "stock" && <StockByItem rows={data.stock.data} />}
+          {tab === "purchases" && purchases && (
+            <PurchasesList rows={purchases} />
           )}
         </>
       )}

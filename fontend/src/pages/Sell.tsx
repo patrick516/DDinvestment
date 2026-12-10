@@ -6,14 +6,36 @@ import {
 } from "react-router-dom";
 import { ChevronDown, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { unitCost } from "@/lib/format";
 import type { LayoutContext, Product } from "@/types";
 import BigButton from "@/components/BigButton";
 import ProductSelect from "@/components/ProductSelect";
 import Thumb from "@/components/Thumb";
 
-// One item in the basket and how many of it
-type Line = { product: Product; qty: number };
+// One item in the basket: the unit it is counted in, and how many
+type Unit = "bottle" | "shot";
+type Line = { product: Product; qty: number; unit: Unit };
 const mk = (n: number) => `MK ${n.toLocaleString()}`;
+
+// How many shots can be sold right now: finish the open pool first, then
+// whole bottles (the server opens them as needed)
+const shotCap = (p: Product) =>
+  (p.openShots || 0) + Math.max(0, p.currentStock) * (p.shotsPerBottle || 24);
+
+// The price of one piece in the line's unit
+const linePrice = (l: Line) =>
+  l.unit === "shot" ? l.product.shotPrice || 0 : l.product.sellingPrice;
+
+// What one piece in this unit costs the shop. Owners only: attendants
+// never receive the cost, so their estimate quietly reads zero
+const lineCost = (l: Line) =>
+  l.unit === "shot"
+    ? unitCost(l.product) / (l.product.shotsPerBottle || 24)
+    : unitCost(l.product);
+
+// The most a line can reach in its own unit
+const capOf = (l: Line) =>
+  l.unit === "shot" ? shotCap(l.product) : l.product.currentStock;
 
 export default function Sell() {
   const { user } = useOutletContext<LayoutContext>();
@@ -39,17 +61,22 @@ export default function Sell() {
     load();
   }, []);
 
-  // Add one piece of an item to the basket
+  // Add one piece of an item to the basket, in the unit it sells in
   const add = (p: Product) => {
     setDoneTotal(null);
     setError("");
-    if (p.currentStock < 1) return setError(`${p.name} is out of stock`);
+    const unit: Unit = p.sellByShots ? "shot" : "bottle";
+    if ((unit === "shot" ? shotCap(p) : p.currentStock) < 1)
+      return setError(`${p.name} is out of stock`);
     setLines((prev) => {
       const i = prev.findIndex((l) => l.product._id === p._id);
-      // New item: start at 1. Already there: add 1, but never more than the stock
-      if (i < 0) return [...prev, { product: p, qty: 1 }];
+      // New item: start at 1 in its own unit. Already there: add 1, but
+      // never more than that unit's cap
+      if (i < 0) return [...prev, { product: p, qty: 1, unit }];
       return prev.map((l, j) =>
-        j === i ? { ...l, qty: Math.min(l.qty + 1, p.currentStock) } : l,
+        j === i
+          ? { ...l, qty: Math.min(l.qty + 1, Math.max(1, capOf(l))) }
+          : l,
       );
     });
   };
@@ -64,23 +91,41 @@ export default function Sell() {
     setParams({}, { replace: true });
   }, [products, params, location.key]);
 
-  // Set a quantity, kept between 1 and the stock available
+  // Set a quantity, kept between 1 and the line's own unit cap
   const setQty = (id: string, value: number) =>
     setLines((prev) =>
       prev.map((l) =>
         l.product._id === id
-          ? { ...l, qty: Math.max(1, Math.min(l.product.currentStock, value)) }
+          ? { ...l, qty: Math.max(1, Math.min(capOf(l), value)) }
           : l,
       ),
     );
+
+  // Switch a line between bottles and shots, keeping the quantity sane
+  const setUnit = (id: string, unit: Unit) =>
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.product._id !== id) return l;
+        const next: Line = { ...l, unit };
+        return { ...next, qty: Math.max(1, Math.min(capOf(next), l.qty)) };
+      }),
+    );
+
   const remove = (id: string) =>
     setLines((prev) => prev.filter((l) => l.product._id !== id));
 
-  // The maths: everything is worked out from the basket
+  // The maths: everything is worked out from the basket.
+  // Cost per piece is the real shelf cost, batch by batch (owners only:
+  // attendants never receive it). The exact profit always comes from the
+  // server, from the batches themselves.
   const pieces = lines.reduce((s, l) => s + l.qty, 0);
-  const total = lines.reduce((s, l) => s + l.qty * l.product.sellingPrice, 0);
+  const shots = lines
+    .filter((l) => l.unit === "shot")
+    .reduce((s, l) => s + l.qty, 0);
+  const bottles = pieces - shots;
+  const total = lines.reduce((s, l) => s + l.qty * linePrice(l), 0);
   const profit = lines.reduce(
-    (s, l) => s + l.qty * (l.product.sellingPrice - l.product.costPrice),
+    (s, l) => s + l.qty * (linePrice(l) - lineCost(l)),
     0,
   );
 
@@ -94,6 +139,7 @@ export default function Sell() {
           items: lines.map((l) => ({
             productId: l.product._id,
             quantity: l.qty,
+            unit: l.unit,
           })),
         }),
       });
@@ -113,7 +159,8 @@ export default function Sell() {
       <div>
         <h1 className="text-2xl font-bold">Sell</h1>
         <p className="text-sm text-muted-foreground">
-          Tap an item or use Scan. Each starts at 1.
+          Tap an item or use Scan. Each starts at 1. Items sold by shots
+          start in shots.
         </p>
       </div>
 
@@ -128,7 +175,8 @@ export default function Sell() {
           className="sticky top-16 z-10 flex w-full items-center justify-between rounded-2xl bg-primary px-4 py-3 font-semibold text-primary-foreground shadow-lg shadow-primary/30 xl:hidden"
         >
           <span className="flex items-center gap-2">
-            <ShoppingCart size={20} /> {pieces} pcs · {mk(total)}
+            <ShoppingCart size={20} /> {bottles} pcs
+            {shots > 0 && <> · {shots} shots</>} · {mk(total)}
           </span>
           <span className="flex items-center gap-1 text-sm">
             Review <ChevronDown size={18} />
@@ -163,7 +211,9 @@ export default function Sell() {
           <h2 className="text-lg font-bold">
             Basket{" "}
             {lines.length > 0 && (
-              <span className="text-muted-foreground">({pieces} pcs)</span>
+              <span className="text-muted-foreground">
+                ({bottles} pcs{shots > 0 && ` · ${shots} shots`})
+              </span>
             )}
           </h2>
           {lines.length === 0 && (
@@ -172,56 +222,99 @@ export default function Sell() {
             </p>
           )}
 
-          {lines.map(({ product: p, qty }) => (
-            <article key={p._id} className="glass space-y-3 p-3">
-              <div className="flex items-center gap-3">
-                <Thumb image={p.image} name={p.name} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">
-                    {p.name} {p.size}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {mk(p.sellingPrice)} each · {p.currentStock} in stock
-                  </p>
-                </div>
-                <button
-                  onClick={() => remove(p._id)}
-                  aria-label="Remove"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl text-destructive hover:bg-destructive/10"
-                >
-                  <Trash2 size={18} />
-                </button>
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+          {lines.map((line) => {
+            const { product: p, qty, unit } = line;
+            return (
+              <article key={p._id} className="glass space-y-3 p-3">
+                <div className="flex items-center gap-3">
+                  <Thumb image={p.image} name={p.name} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">
+                      {p.name} {p.size}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {mk(linePrice(line))} per {unit === "shot" ? "shot" : "bottle"}
+                      {" · "}
+                      {p.sellByShots
+                        ? `${p.openShots || 0} shots open · ${p.currentStock} bottles`
+                        : `${p.currentStock} in stock`}
+                    </p>
+                  </div>
                   <button
-                    onClick={() => setQty(p._id, qty - 1)}
-                    aria-label="Less"
-                    className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary"
+                    onClick={() => remove(p._id)}
+                    aria-label="Remove"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl text-destructive hover:bg-destructive/10"
                   >
-                    <Minus size={18} />
-                  </button>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    value={qty}
-                    onChange={(e) =>
-                      setQty(p._id, Math.floor(Number(e.target.value)) || 1)
-                    }
-                    className="h-11 w-16 rounded-xl border border-input bg-white/80 text-center font-semibold outline-none focus:border-primary"
-                  />
-                  <button
-                    onClick={() => setQty(p._id, qty + 1)}
-                    aria-label="More"
-                    className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary"
-                  >
-                    <Plus size={18} />
+                    <Trash2 size={18} />
                   </button>
                 </div>
-                <p className="text-lg font-bold">{mk(qty * p.sellingPrice)}</p>
-              </div>
-            </article>
-          ))}
+
+                {/* Items sold both ways choose their unit per line. The
+                    server opens bottles as needed when shots run past the
+                    open pool, so the shot cap counts whole bottles too */}
+                {p.sellByShots && (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setUnit(p._id, "bottle")}
+                      disabled={unit === "bottle" || p.currentStock < 1}
+                      className={`flex-1 rounded-xl py-2 text-sm font-semibold transition ${
+                        unit === "bottle"
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-secondary disabled:opacity-40"
+                      }`}
+                    >
+                      Bottle
+                    </button>
+                    <button
+                      onClick={() => setUnit(p._id, "shot")}
+                      disabled={unit === "shot" || shotCap(p) < 1}
+                      className={`flex-1 rounded-xl py-2 text-sm font-semibold transition ${
+                        unit === "shot"
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-secondary disabled:opacity-40"
+                      }`}
+                    >
+                      Shot
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setQty(p._id, qty - 1)}
+                      aria-label="Less"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary"
+                    >
+                      <Minus size={18} />
+                    </button>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={qty}
+                      onChange={(e) =>
+                        setQty(p._id, Math.floor(Number(e.target.value)) || 1)
+                      }
+                      className="h-11 w-16 rounded-xl border border-input bg-white/80 text-center font-semibold outline-none focus:border-primary"
+                    />
+                    <button
+                      onClick={() => setQty(p._id, qty + 1)}
+                      aria-label="More"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary"
+                    >
+                      <Plus size={18} />
+                    </button>
+                    <span className="text-sm text-muted-foreground">
+                      {unit === "shot" ? "shots" : "pcs"}
+                    </span>
+                  </div>
+                  <p className="text-lg font-bold">
+                    {mk(qty * linePrice(line))}
+                  </p>
+                </div>
+              </article>
+            );
+          })}
 
           {/* Total and the button, shown once the basket has something */}
           {lines.length > 0 && (

@@ -1,7 +1,9 @@
 // We need the count model, and the Product model to read and update stock
 const StockCount = require("../models/StockCount");
+const StockBatch = require("../models/StockBatch");
 const Product = require("../models/Product");
 const Loss = require("../models/Loss");
+const fifo = require("../utils/fifo");
 
 // POST /api/stock-count: save the count of one drink
 exports.createStockCount = async (req, res) => {
@@ -24,7 +26,7 @@ exports.createStockCount = async (req, res) => {
     const difference = counted - expected;
     // How much is missing from the shelf. A surplus is never a shortage.
     const shortage = Math.max(0, expected - counted);
-    const shortageCost = shortage * product.costPrice;
+    const surplus = Math.max(0, counted - expected);
 
     // A shortage is a loss, not a sale, so it must never be saved without a reason
     if (shortage > 0 && !note)
@@ -32,6 +34,41 @@ exports.createStockCount = async (req, res) => {
         success: false,
         message: "Tell us why the pieces are missing",
       });
+
+    // Missing pieces come out of the oldest batches first, each at that
+    // batch's own real cost, so the loss is never overstated or understated
+    const batches = await StockBatch.find({
+      product: product._id,
+      remaining: { $gt: 0 },
+    });
+    const { allocations, shortfall } = fifo.allocate(batches, shortage);
+    let shortageCost = fifo.allocationsCost(allocations);
+    // Any piece the batches cannot explain (stock from before batches
+    // existed) keeps the old simple cost
+    if (shortfall > 0) shortageCost += shortfall * product.costPrice;
+    const batchTaken = [];
+    for (const a of allocations) {
+      const ok = await StockBatch.findOneAndUpdate(
+        { _id: a.batch._id, remaining: { $gte: a.quantity } },
+        { $inc: { remaining: -a.quantity } },
+        { new: true },
+      );
+      if (!ok) {
+        // Somebody sold while we were counting: give back what we took
+        await Promise.all(
+          batchTaken.map((id) =>
+            StockBatch.findByIdAndUpdate(id.batch, {
+              $inc: { remaining: id.quantity },
+            }),
+          ),
+        );
+        return res.status(400).json({
+          success: false,
+          message: `Stock for ${product.name} changed while counting. Try again.`,
+        });
+      }
+      batchTaken.push({ batch: a.batch._id, quantity: a.quantity });
+    }
 
     // Save the count record. The loss is kept at cost price, never as money received.
     const count = await StockCount.create({
@@ -43,6 +80,11 @@ exports.createStockCount = async (req, res) => {
       difference,
       shortage,
       shortageCost,
+      allocations: allocations.map((a) => ({
+        batch: a.batch._id,
+        quantity: a.quantity,
+        unitCost: a.unitCost,
+      })),
       note,
       // Never book missing stock as revenue or profit
       sold: 0,
@@ -53,6 +95,32 @@ exports.createStockCount = async (req, res) => {
       date,
       createdBy: req.user._id,
     });
+
+    // Extra pieces become their own adjustment batch at the latest cost,
+    // so the shelf value stays right after a count
+    if (surplus > 0) {
+      const latest = await StockBatch.findOne({ product: product._id }).sort({
+        date: -1,
+        createdAt: -1,
+      });
+      const adjustmentCost = latest ? latest.costPerBottle : product.costPrice;
+      await StockBatch.create({
+        product: product._id,
+        type: "adjustment",
+        quantity: surplus,
+        costPerBottle: adjustmentCost,
+        note: note || "Found at stock take",
+        date,
+        createdBy: req.user._id,
+      });
+      if (adjustmentCost !== product.costPrice) {
+        await Product.updateOne(
+          { _id: product._id },
+          { $set: { costPrice: adjustmentCost } },
+        );
+      }
+    }
+
     // The shelf is the truth now: stock becomes whatever was counted
     product.currentStock = counted;
     await product.save();

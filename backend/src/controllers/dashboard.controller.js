@@ -2,6 +2,10 @@ const Sale = require("../models/Sale");
 const Product = require("../models/Product");
 const Report = require("../models/Report");
 const { collect, sumUp } = require("../utils/reportData");
+const {
+  stockValue,
+  loadStockBatches,
+} = require("../utils/stockValue");
 const { getLowStockThreshold } = require("../utils/settings");
 const {
   OPEN_HOUR,
@@ -14,8 +18,6 @@ const {
   closingDayStart,
 } = require("../utils/shopTime");
 
-// The shop's clock, for grouping sales by hour
-const TZ = "Africa/Blantyre";
 // How much a number changed compared with before, in percent. null when there is nothing to compare with
 const pctChange = (now, before) =>
   before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null;
@@ -35,8 +37,8 @@ exports.getDashboard = async (req, res) => {
     const [
       week,
       yesterdaySoFar,
-      hourRows,
       topRows,
+      shotRows,
       batches,
       recentRows,
       soldMonth,
@@ -55,18 +57,6 @@ exports.getDashboard = async (req, res) => {
       ),
       // Yesterday up to this same time, for a fair comparison with the day so far
       totalsFor(addDays(start, -1), addDays(now, -1)),
-      // Money per hour of the day, in shop time
-      Sale.aggregate([
-        { $match: today },
-        {
-          $group: {
-            _id: { $hour: { date: "$date", timezone: TZ } },
-            revenue: { $sum: "$total" },
-            pieces: { $sum: "$quantity" },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ]),
       // The 5 items sold most today
       Sale.aggregate([
         { $match: today },
@@ -78,6 +68,19 @@ exports.getDashboard = async (req, res) => {
           },
         },
         { $sort: { pieces: -1 } },
+        { $limit: 5 },
+      ]),
+      // The 5 drinks that earned most from shots today, most first
+      Sale.aggregate([
+        { $match: { ...today, unit: "shot" } },
+        {
+          $group: {
+            _id: "$product",
+            shots: { $sum: "$quantity" },
+            revenue: { $sum: "$total" },
+          },
+        },
+        { $sort: { shots: -1 } },
         { $limit: 5 },
       ]),
       // One id per checkout today, so we can count the sales
@@ -93,7 +96,7 @@ exports.getDashboard = async (req, res) => {
       // Items that sold in the last 30 days
       Sale.distinct("product", { date: { $gte: addDays(now, -30) } }),
       Product.find({ isActive: true }).select(
-        "name size image currentStock costPrice sellingPrice",
+        "name size image currentStock costPrice sellingPrice shotsPerBottle openShots shotPrice shotLayers",
       ),
       // Was that day already saved as a report?
       Report.findOne({ kind: "daily", day: dayKey(briefStart) }).select(
@@ -105,6 +108,10 @@ exports.getDashboard = async (req, res) => {
     const t = week[0];
     const y = recon ? week[0] : week[1];
     const byId = new Map(products.map((p) => [String(p._id), p]));
+
+    // The bottles on the shelf, valued batch by batch: each at the cost of
+    // the delivery it really came from, plus the open shot pool on top
+    const batchMap = await loadStockBatches(products.map((p) => p._id));
 
     // Most sold today, with names and photos
     const best = topRows.map((r) => {
@@ -118,6 +125,28 @@ exports.getDashboard = async (req, res) => {
         revenue: r.revenue,
       };
     });
+
+    // Shot sales today: what they earned, and what the same bottles would
+    // have fetched whole. The bottles' cost is identical either way, so the
+    // difference in money received is the difference in earnings.
+    const shotSales = shotRows
+      .map((r) => {
+        const p = byId.get(String(r._id));
+        if (!p) return null;
+        const spb = p.shotsPerBottle > 0 ? p.shotsPerBottle : 24;
+        const asBottles = (r.shots / spb) * p.sellingPrice;
+        return {
+          productId: String(r._id),
+          name: p.name,
+          size: p.size,
+          image: p.image,
+          shots: r.shots,
+          earned: r.revenue,
+          asBottles,
+          difference: r.revenue - asBottles,
+        };
+      })
+      .filter(Boolean);
 
     // The stock position, and the money stuck in items that did not sell for 30 days
     const soldRecently = new Set(soldMonth.map(String));
@@ -134,10 +163,10 @@ exports.getDashboard = async (req, res) => {
       stuckItems: 0,
     };
     for (const p of products) {
-      const cost = p.currentStock * p.costPrice;
+      const worth = stockValue(p, batchMap.get(String(p._id)));
       stock.pieces += p.currentStock;
-      stock.cost += cost;
-      stock.value += p.currentStock * p.sellingPrice;
+      stock.cost += worth.cost;
+      stock.value += worth.value;
       if (p.currentStock === 0) stock.out += 1;
       if (p.currentStock <= lowThreshold) {
         stock.low += 1;
@@ -150,7 +179,7 @@ exports.getDashboard = async (req, res) => {
         });
       }
       if (p.currentStock > 0 && !soldRecently.has(String(p._id))) {
-        stock.stuckCost += cost;
+        stock.stuckCost += worth.cost;
         stock.stuckItems += 1;
       }
     }
@@ -223,12 +252,9 @@ exports.getDashboard = async (req, res) => {
           profit: yesterdaySoFar.profit,
         },
       },
-      hours: hourRows.map((h) => ({
-        hour: h._id,
-        revenue: h.revenue,
-        pieces: h.pieces,
-      })),
       best,
+      // What shots earned today, and whether pouring beat selling whole
+      shotSales,
       recent: [...checkouts.values()].slice(0, 8),
       // Oldest day first, today last
       week: week

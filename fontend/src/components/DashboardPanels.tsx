@@ -1,6 +1,6 @@
 import { Link, useOutletContext } from "react-router-dom";
 import { money } from "@/lib/format";
-import type { DashBest, Dashboard, LayoutContext } from "@/types";
+import type { DashBest, DashShotSale, Dashboard, LayoutContext } from "@/types";
 import MiniStat from "@/components/MiniStat";
 import Thumb from "@/components/Thumb";
 
@@ -43,6 +43,77 @@ export function MostSold({ rows }: { rows: DashBest[] }) {
           </div>
         </div>
       ))}
+    </section>
+  );
+}
+
+// The drinks that earned most from shots today, and whether pouring beat
+// selling those same bottles whole. The bottles cost the same either way,
+// so the difference in money received is the difference in earnings.
+export function ShotSales({ rows }: { rows: DashShotSale[] }) {
+  const top = rows[0]?.shots || 1;
+  return (
+    <section className="glass space-y-3 p-4">
+      <div>
+        <h2 className="text-lg font-bold">Shots sold today</h2>
+        <p className="text-xs text-muted-foreground">
+          What pouring earned, compared with selling the same bottles whole.
+        </p>
+      </div>
+      {rows.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          No shots sold yet today.
+        </p>
+      )}
+      {rows.map((r) => {
+        const diff = Math.round(r.difference);
+        return (
+          <div
+            key={r.productId}
+            className="space-y-2 rounded-2xl bg-amber-50/70 p-3"
+          >
+            <div className="flex items-center gap-3">
+              <Thumb image={r.image} name={r.name} size={40} />
+              <div className="min-w-0 flex-1">
+                <div className="flex justify-between gap-2 text-sm">
+                  <span className="truncate font-medium">
+                    {r.name} {r.size}
+                  </span>
+                  <span className="shrink-0 font-semibold">
+                    {r.shots} shots
+                  </span>
+                </div>
+                <div className="mt-1 h-2 overflow-hidden rounded-full bg-secondary">
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{ width: `${(r.shots / top) * 100}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+              <span className="text-muted-foreground">
+                Earned {money(r.earned)} · as bottles {money(r.asBottles)}
+              </span>
+              <span
+                className={`font-semibold ${
+                  diff > 0
+                    ? "text-emerald-700"
+                    : diff < 0
+                      ? "text-red-700"
+                      : "text-muted-foreground"
+                }`}
+              >
+                {diff > 0
+                  ? `${money(diff)} more by pouring`
+                  : diff < 0
+                    ? `${money(Math.abs(diff))} less by pouring`
+                    : "Same as selling bottles"}
+              </span>
+            </div>
+          </div>
+        );
+      })}
     </section>
   );
 }

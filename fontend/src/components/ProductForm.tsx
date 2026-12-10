@@ -35,6 +35,10 @@ export default function ProductForm({
     barcode: product?.barcode ?? initialBarcode ?? "",
     costPrice: product ? String(product.costPrice) : "",
     sellingPrice: product ? String(product.sellingPrice) : "",
+    // Selling by the shot: the shot price is an ordinary field like the rest
+    sellByShots: product?.sellByShots ?? false,
+    shotsPerBottle: String(product?.shotsPerBottle ?? 24),
+    shotPrice: product ? String(product.shotPrice ?? "") : "",
   });
   const [photo, setPhoto] = useState<File | null>(null);
   // Opening stock, only used when creating a new item
@@ -56,9 +60,23 @@ export default function ProductForm({
     };
   }, [previewUrl]);
 
-  // Update one field without touching the others
-  const set = (key: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) =>
-    setForm({ ...form, [key]: e.target.value });
+  // Update one field without touching the others. The shots switch is the
+  // only checkbox, so it reads its value from checked instead of value.
+  const set =
+    (key: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) =>
+      setForm({
+        ...form,
+        [key]:
+          typeof form[key] === "boolean" ? e.target.checked : e.target.value,
+      } as typeof form);
+
+  // The maths for the live "shots earn more" line, worked out as she types
+  const shotsPerBottle = Number(form.shotsPerBottle) || 0;
+  const shotPrice = Number(form.shotPrice) || 0;
+  const bottlePrice = Number(form.sellingPrice) || 0;
+  const costPrice = Number(form.costPrice) || 0;
+  const shotsPerBottleValue = shotsPerBottle * shotPrice;
+  const shotDifference = shotsPerBottleValue - bottlePrice;
 
   // Show a freshly picked photo (from the camera overlay or the gallery)
   const showPhoto = (file: File) => {
@@ -82,10 +100,13 @@ export default function ProductForm({
     setLoading(true);
     try {
       // The typed values, with extra spaces removed
-      const body: Record<string, string> = {};
-      Object.entries(form).forEach(
-        ([key, value]) => (body[key] = value.trim()),
-      );
+      const body: Record<string, string | number | boolean> = {};
+      Object.entries(form).forEach(([key, value]) => {
+        body[key] = typeof value === "string" ? value.trim() : value;
+      });
+      // Empty shot fields fall back to the sensible defaults
+      if (!body.shotsPerBottle) body.shotsPerBottle = "24";
+      if (body.shotPrice === "") body.shotPrice = "0";
       // New items start with the opening quantity as their stock
       if (!product) body.quantity = quantity.trim();
       // The photo goes straight to Cloudinary, and we only keep its address
@@ -209,6 +230,67 @@ export default function ProductForm({
             required
           />
         </div>
+
+        {/* Selling by the shot: an ordinary switch with two ordinary fields */}
+        <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-input bg-white/70 px-4 py-3">
+          <span className="text-sm font-medium">Sell by shots</span>
+          <input
+            type="checkbox"
+            checked={form.sellByShots}
+            onChange={set("sellByShots")}
+            className="h-5 w-5 accent-primary"
+          />
+        </label>
+        {form.sellByShots && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label="Shots per bottle"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                value={form.shotsPerBottle}
+                onChange={set("shotsPerBottle")}
+                required
+              />
+              <Field
+                label="Shot price (MK)"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={form.shotPrice}
+                onChange={set("shotPrice")}
+                required
+              />
+            </div>
+            {/* The two lines she reads before deciding: what one shot costs,
+                and whether pouring sells the bottle for more */}
+            {costPrice > 0 && shotsPerBottle > 0 && (
+              <p className="rounded-xl bg-secondary p-3 text-sm">
+                Cost per shot: MK{" "}
+                {Math.round((costPrice / shotsPerBottle) * 100) / 100}
+              </p>
+            )}
+            {shotPrice > 0 && bottlePrice > 0 && (
+              <p
+                className={`rounded-xl p-3 text-sm ${
+                  shotDifference > 0
+                    ? "bg-emerald-100 text-emerald-800"
+                    : shotDifference < 0
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-secondary"
+                }`}
+              >
+                {shotDifference > 0
+                  ? `Selling by shots earns MK ${shotDifference} more per bottle.`
+                  : shotDifference < 0
+                    ? `Selling by shots earns MK ${Math.abs(shotDifference)} less per bottle.`
+                    : "Selling by shots earns the same per bottle."}
+              </p>
+            )}
+          </>
+        )}
 
         {/* Barcode sits near the end with the scan-count, so nothing important
             is left below while counting units. Optional, but recommended */}

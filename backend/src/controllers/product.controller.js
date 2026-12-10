@@ -1,5 +1,7 @@
 const Product = require("../models/Product");
 const StockIn = require("../models/StockIn");
+const StockBatch = require("../models/StockBatch");
+const { stockCost, loadStockBatches } = require("../utils/stockValue");
 const recovery = require("../utils/recovery");
 const { getLowStockThreshold } = require("../utils/settings");
 
@@ -18,6 +20,10 @@ const handleError = (err, res) => {
 exports.createProduct = async (req, res) => {
   try {
     const data = { ...req.body };
+    // The open shot pool only ever changes when a bottle is opened or a
+    // shot is sold, never through the item form
+    delete data.openShots;
+    delete data.shotLayers;
     // Opening quantity from the form becomes the starting stock right away
     let opening = 0;
     if ("quantity" in data) {
@@ -35,13 +41,25 @@ exports.createProduct = async (req, res) => {
       delete data.image;
     const product = await Product.create(data);
 
-    // Opening stock also counts as a delivery, so reports stay consistent
+    // Opening stock also counts as a delivery, so reports stay consistent,
+    // and it becomes its own batch at the cost the owner typed
     if (opening > 0) {
-      await StockIn.create({
+      const entry = await StockIn.create({
         product: product._id,
         crates: 0,
         bottles: opening,
         quantity: opening,
+        costPerBottle: product.costPrice,
+        note: "Opening stock",
+        createdBy: req.user._id,
+      });
+      await StockBatch.create({
+        product: product._id,
+        type: "opening",
+        quantity: opening,
+        costPerBottle: product.costPrice,
+        date: entry.date,
+        stockIn: entry._id,
         note: "Opening stock",
         createdBy: req.user._id,
       });
@@ -65,7 +83,17 @@ exports.getProducts = async (req, res) => {
   // Si una ventana de precios ya venció, se devuelve el precio normal aquí mismo
   for (const product of products) await recovery.revertIfDue(product);
 
-  res.json({ success: true, data: products });
+  // What the shelf stock really cost, counted batch by batch. Owners see it
+  // (attendants get it stripped by hideCost) so the profit preview on the
+  // Sell screen uses the real cost, not just the last delivery's price.
+  const batchMap = await loadStockBatches(products.map((p) => p._id));
+  res.json({
+    success: true,
+    data: products.map((p) => ({
+      ...p.toObject(),
+      stockCost: stockCost(p, batchMap.get(String(p._id))),
+    })),
+  });
 };
 
 // GET /api/products/barcode/:code: find a drink by a scanned barcode
@@ -85,6 +113,10 @@ exports.getByBarcode = async (req, res) => {
 exports.updateProduct = async (req, res) => {
   try {
     const data = { ...req.body };
+    // The open shot pool only ever changes when a bottle is opened or a
+    // shot is sold, never through the item form
+    delete data.openShots;
+    delete data.shotLayers;
     if (!data.barcode) delete data.barcode;
     if (
       data.image &&

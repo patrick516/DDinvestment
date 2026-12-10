@@ -16,6 +16,7 @@ import BarChart, { type Bar } from "@/components/BarChart";
 import {
   MostSold,
   RecentSales,
+  ShotSales,
   StockPanel,
 } from "@/components/DashboardPanels";
 import MorningBrief from "@/components/MorningBrief";
@@ -36,9 +37,6 @@ const tiles = [
   { to: "/products", label: "Products", icon: Boxes, ownerOnly: false },
   { to: "/reports", label: "Reports", icon: TrendingUp, ownerOnly: true },
 ];
-
-// 6 becomes "6a", 13 becomes "1p"
-const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
 
 export default function Home() {
   const { user, lowCount } = useOutletContext<LayoutContext>();
@@ -78,30 +76,6 @@ export default function Home() {
   const hello =
     hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
-  // Bars for the day: one per open hour, plus one for anything after closing
-  const hourBars: Bar[] = [];
-  if (d?.hours) {
-    const byHour = new Map(d.hours.map((h) => [h.hour, h.revenue]));
-    const nowHour = new Date(d.now).getHours();
-    for (let h = d.openHour; h < d.closeHour; h++) {
-      hourBars.push({
-        // 24-hour numbers are short enough for 17 bars on a phone
-        label: String(h),
-        value: byHour.get(h) ?? 0,
-        tip: `${hourLabel(h)}: ${money(byHour.get(h) ?? 0)}`,
-        highlight: h === nowHour,
-      });
-    }
-    const late = d.hours
-      .filter((h) => h.hour < d.openHour || h.hour >= d.closeHour)
-      .reduce((s, h) => s + h.revenue, 0);
-    if (late > 0)
-      hourBars.push({
-        label: "off",
-        value: late,
-        tip: `Outside opening hours: ${money(late)}`,
-      });
-  }
   // Bars for the last 7 days, today on the right
   const weekBars: Bar[] = (d?.week ?? []).map((w, i, all) => ({
     label: new Date(`${w.day}T12:00:00`).toLocaleDateString("en-GB", {
@@ -144,7 +118,6 @@ export default function Home() {
           {error}
         </p>
       )}
-      <InstallApp dismissible />
       {owner && d?.brief && <MorningBrief brief={d.brief} onSaved={load} />}
 
       {lowCount > 0 && (
@@ -197,24 +170,13 @@ export default function Home() {
         <SalesBySeller from={d.dayStart} tick={d.now} />
       )}
 
-      {d && owner && (
-        <section className="glass space-y-3 p-4">
-          <div>
-            <h2 className="text-lg font-bold">Sales by hour</h2>
-            <p className="text-xs text-muted-foreground">
-              Money received each hour today (24-hour clock). The gold bar is
-              now.
-            </p>
-          </div>
-          <BarChart bars={hourBars} />
-        </section>
-      )}
-
+      {/* Today at a glance: what sold most, and for owners how the shots
+          compared with selling those bottles whole */}
       {d && (
         <div className="grid gap-4 lg:grid-cols-2">
           <MostSold rows={d.best} />
           {owner ? (
-            <RecentSales rows={d.recent ?? []} />
+            <ShotSales rows={d.shotSales ?? []} />
           ) : (
             <StockPanel s={d.stock} owner={false} />
           )}
@@ -223,18 +185,25 @@ export default function Home() {
 
       {d && owner && (
         <div className="grid gap-4 lg:grid-cols-2">
+          <RecentSales rows={d.recent ?? []} />
           <StockPanel s={d.stock} owner />
-          <section className="glass space-y-3 p-4">
-            <div>
-              <h2 className="text-lg font-bold">Last 7 days</h2>
-              <p className="text-xs text-muted-foreground">
-                {money(weekRevenue)} received · {money(weekProfit)} profit
-              </p>
-            </div>
-            <BarChart bars={weekBars} />
-          </section>
         </div>
       )}
+
+      {d && owner && (
+        <section className="glass space-y-3 p-4">
+          <div>
+            <h2 className="text-lg font-bold">Last 7 days</h2>
+            <p className="text-xs text-muted-foreground">
+              {money(weekRevenue)} received · {money(weekProfit)} profit
+            </p>
+          </div>
+          <BarChart bars={weekBars} />
+        </section>
+      )}
+
+      {/* Kept at the bottom: useful once, then she dismisses it */}
+      <InstallApp dismissible />
     </div>
   );
 }

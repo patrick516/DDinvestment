@@ -3,6 +3,8 @@ const PDFDocument = require("pdfkit");
 const { buildSummary } = require("../utils/reportData");
 const drawReport = require("../utils/reportPdf");
 const Report = require("../models/Report");
+const StockBatch = require("../models/StockBatch");
+const getRange = require("../utils/dateRange");
 const { addDays, dayKey, closingDayStart } = require("../utils/shopTime");
 const { uploadPdf } = require("../utils/cloudPdf");
 
@@ -89,6 +91,54 @@ exports.saveDay = async (req, res) => {
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );
     res.status(201).json({ success: true, data: report });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+// GET /api/reports/purchases?period=month&productId=&from=&to=: every
+// delivery on its own, so the owner can see what each purchase really earned
+exports.getPurchases = async (req, res) => {
+  try {
+    const { from, to } = getRange(req.query);
+    const filter = {};
+    if (req.query.productId) filter.product = req.query.productId;
+
+    // All batches of the chosen item(s), oldest first. They are numbered
+    // across the whole lifetime (Batch 1 = the first delivery ever), then
+    // cut down to the chosen period for the screen.
+    const batches = await StockBatch.find(filter)
+      .populate("product", "name size sellingPrice")
+      .sort({ date: 1, createdAt: 1 });
+
+    const counters = new Map();
+    const data = [];
+    for (const b of batches) {
+      const productId = String(b.product?._id || b.product);
+      const batchNo = (counters.get(productId) || 0) + 1;
+      counters.set(productId, batchNo);
+      if (b.date < from || b.date > to) continue;
+      data.push({
+        _id: b._id,
+        productId,
+        name: b.product ? b.product.name : "Removed item",
+        size: b.product ? b.product.size : "",
+        batchNo,
+        type: b.type,
+        date: b.date,
+        quantity: b.quantity,
+        costPerBottle: b.costPerBottle,
+        remaining: b.remaining,
+        soldBottles: b.soldBottles,
+        soldShots: b.soldShots,
+        revenue: b.revenue,
+        cogs: b.cogs,
+        // What this delivery has earned so far
+        profit: b.revenue - b.cogs,
+        note: b.note,
+      });
+    }
+    res.json({ success: true, data });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }

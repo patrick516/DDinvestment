@@ -1,5 +1,6 @@
 // We need both models: one to save the delivery, one to raise the stock
 const StockIn = require("../models/StockIn");
+const StockBatch = require("../models/StockBatch");
 const Product = require("../models/Product");
 
 // POST /api/stock-in: record a delivery
@@ -22,27 +23,57 @@ exports.createStockIn = async (req, res) => {
         .json({ success: false, message: "Enter at least 1 piece" });
     }
 
+    // What this delivery cost per bottle. It is pre-filled with the last cost
+    // on the form, so it only changes when the price actually changed.
+    const raw = req.body.costPerBottle;
+    const costPerBottle =
+      raw === undefined || raw === null || raw === ""
+        ? product.costPrice
+        : Number(raw);
+    if (!Number.isFinite(costPerBottle) || costPerBottle < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter a valid cost per bottle",
+      });
+    }
+
     // Save the delivery record
     const entry = await StockIn.create({
       product: product._id,
       crates: 0,
       bottles: quantity,
       quantity,
+      costPerBottle,
       note,
       date,
       createdBy: req.user._id,
     });
 
-    // Add the quantity to the drink's stock. $inc adds safely, even if two phones save at once
+    // Every delivery becomes its own batch, with its own cost. The 3 bottles
+    // already on the shelf keep costing what they always cost.
+    const batch = await StockBatch.create({
+      product: product._id,
+      type: "purchase",
+      quantity,
+      costPerBottle,
+      date: entry.date,
+      stockIn: entry._id,
+      note,
+      createdBy: req.user._id,
+    });
+
+    // Add the quantity to the drink's stock. $inc adds safely, even if two
+    // phones save at once. costPrice follows the newest delivery, and is
+    // only used as the "last cost" the form is pre-filled with.
     const updated = await Product.findByIdAndUpdate(
       product._id,
-      { $inc: { currentStock: quantity } },
+      { $inc: { currentStock: quantity }, $set: { costPrice: costPerBottle } },
       { new: true },
     );
 
     res.status(201).json({
       success: true,
-      data: { entry, currentStock: updated.currentStock },
+      data: { entry, batch, currentStock: updated.currentStock },
     });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });

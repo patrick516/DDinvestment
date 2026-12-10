@@ -16,6 +16,9 @@ const stockInSchema = new mongoose.Schema(
     bottles: { type: Number, default: 0, min: 0 },
     // Total in single bottles, worked out by the server (3 crates x 24 + 5 = 77)
     quantity: { type: Number, required: true, min: 1 },
+    // What one bottle of this delivery cost. Each delivery keeps its own
+    // cost in a StockBatch, so old sales and old stock keep their real cost.
+    costPerBottle: { type: Number, min: 0 },
     // Optional note, e.g. the supplier name
     note: { type: String, trim: true },
     // Who recorded the delivery

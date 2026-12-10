@@ -11,6 +11,26 @@ const productSchema = new mongoose.Schema(
     costPrice: { type: Number, default: 0, min: 0 },
     sellingPrice: { type: Number, default: 0, min: 0 },
     currentStock: { type: Number, default: 0, min: 0 },
+    // Selling by the shot. The shelf price stays one per item; the shot price
+    // is another ordinary field the owner can change any time. Old sales keep
+    // the prices they were sold at, so changing these never rewrites history.
+    sellByShots: { type: Boolean, default: false },
+    shotsPerBottle: { type: Number, default: 24, min: 1 },
+    shotPrice: { type: Number, default: 0, min: 0 },
+    // The open pool: shots poured from bottles that are already open.
+    // Opening a bottle takes it from the oldest batch, and its shots carry
+    // that bottle's cost divided by the shots per bottle, so shot profit is
+    // exact too. shotLayers keeps that cost, oldest bottle first.
+    openShots: { type: Number, default: 0, min: 0 },
+    shotLayers: [
+      {
+        shots: { type: Number, required: true, min: 0 },
+        // What one shot from this bottle cost: the bottle's batch cost / shots per bottle
+        unitCost: { type: Number, required: true, min: 0 },
+        batch: { type: mongoose.Schema.Types.ObjectId, ref: "StockBatch" },
+        _id: false,
+      },
+    ],
     image: { type: String, trim: true },
     isActive: { type: Boolean, default: true },
     // Mientras se recupera una pérdida, sellingPrice se mantiene un poco más

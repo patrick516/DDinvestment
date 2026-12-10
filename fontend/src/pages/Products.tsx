@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { Pencil, Plus, ScanBarcode, Search, Wine } from "lucide-react";
 import { api, imageUrl } from "@/lib/api";
-import { crateText } from "@/lib/format";
+import { crateText, unitCost } from "@/lib/format";
 import type { LayoutContext, Product } from "@/types";
 import BarcodeScanner from "@/components/BarcodeScanner";
 import ProductForm from "@/components/ProductForm";
@@ -141,7 +141,9 @@ export default function Products() {
                 {isOwner && (
                   <p className="text-xs text-muted-foreground">
                     Profit per piece: MK{" "}
-                    {(p.sellingPrice - p.costPrice).toLocaleString()}
+                    {Math.round(
+                      p.sellingPrice - unitCost(p),
+                    ).toLocaleString()}
                   </p>
                 )}
               </div>

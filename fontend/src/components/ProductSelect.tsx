@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { Search, Wine } from "lucide-react";
 import { imageUrl } from "@/lib/api";
-import { crateText } from "@/lib/format";
+import { crateText, unitCost } from "@/lib/format";
 import type { LayoutContext, Product } from "@/types";
 import CategoryChips from "@/components/CategoryChips";
 
@@ -59,8 +59,18 @@ export default function ProductSelect({
 
       <div className={`grid gap-3 ${gridClass}`}>
         {shown.map((p) => {
-          const empty = p.currentStock === 0;
-          const low = p.currentStock <= lowStockThreshold;
+          // Shots can still be sold while bottles last, and vice versa, so
+          // an item is only empty when neither unit has anything left
+          const pool = p.openShots || 0;
+          const spb = p.shotsPerBottle || 24;
+          const empty = p.sellByShots
+            ? pool + p.currentStock * spb === 0
+            : p.currentStock === 0;
+          const low =
+            !empty && p.currentStock <= lowStockThreshold && pool === 0;
+          // The card leads with the unit the item sells in by default
+          const price = p.sellByShots ? p.shotPrice || 0 : p.sellingPrice;
+          const cost = p.sellByShots ? unitCost(p) / spb : unitCost(p);
           return (
             // On a phone: a compact row. On a large screen: a card with a big photo
             <button
@@ -91,17 +101,31 @@ export default function ProductSelect({
                 >
                   {empty
                     ? "Out of stock"
-                    : crateText(p.currentStock)}
+                    : p.sellByShots
+                      ? `${pool} shots open · ${p.currentStock} bottles`
+                      : crateText(p.currentStock)}
                 </p>
+                {/* Shot items still sell whole bottles, so both prices show */}
+                {p.sellByShots && !empty && (
+                  <p className="text-xs text-muted-foreground">
+                    Bottle MK {p.sellingPrice.toLocaleString()}
+                  </p>
+                )}
                 {isOwner && (
                   <p className="hidden text-xs text-muted-foreground lg:block">
-                    Cost MK {p.costPrice.toLocaleString()} · Profit MK{" "}
-                    {(p.sellingPrice - p.costPrice).toLocaleString()}
+                    Cost MK {Math.round(cost).toLocaleString()} · Profit MK{" "}
+                    {Math.round(price - cost).toLocaleString()}
                   </p>
                 )}
               </div>
               <p className="text-sm font-bold lg:px-4 lg:pb-4 lg:text-lg">
-                MK {p.sellingPrice.toLocaleString()}
+                MK {price.toLocaleString()}
+                {p.sellByShots && (
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {" "}
+                    / shot
+                  </span>
+                )}
               </p>
             </button>
           );

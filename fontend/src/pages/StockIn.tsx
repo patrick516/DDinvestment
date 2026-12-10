@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api";
-import { crateText } from "@/lib/format";
+import { crateText, money } from "@/lib/format";
 import type { Product } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
@@ -15,6 +15,9 @@ export default function StockIn() {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [selected, setSelected] = useState<Product | null>(null);
   const [quantity, setQuantity] = useState("");
+  // What one bottle of this delivery costs. Pre-filled with the last cost,
+  // so the owner only changes it when the price actually changed.
+  const [cost, setCost] = useState("");
   // Units counted by the optional scanner; the quantity field stays the truth
   const [scanned, setScanned] = useState(0);
   const [note, setNote] = useState("");
@@ -35,6 +38,14 @@ export default function StockIn() {
     load();
   }, []);
 
+  // Choosing an item pre-fills the cost with the last one she paid
+  const pick = (p: Product) => {
+    setSelected(p);
+    setScanned(0);
+    setCost(p.costPrice > 0 ? String(p.costPrice) : "");
+    setMessage("");
+  };
+
   // Scan or Replenish sends us here with ?product=..., so choose that item
   useEffect(() => {
     const id = params.get("product");
@@ -42,15 +53,15 @@ export default function StockIn() {
     handled.current = location.key;
     const p = products.find((x) => x._id === id);
     if (p) {
-      setSelected(p);
-      setScanned(0);
-      setMessage("");
+      pick(p);
     }
     setParams({}, { replace: true });
   }, [products, params, location.key]);
 
   // How many pieces arrived
   const total = Number(quantity) || 0;
+  const costEach = cost === "" ? 0 : Number(cost) || 0;
+  const deliveryCost = total * costEach;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -63,6 +74,9 @@ export default function StockIn() {
         body: JSON.stringify({
           productId: selected._id,
           quantity: total,
+          // This delivery's own cost, kept in its own batch so the bottles
+          // already on the shelf keep costing what they always cost
+          costPerBottle: cost === "" ? undefined : Number(cost),
           note,
         }),
       });
@@ -72,6 +86,7 @@ export default function StockIn() {
       // Clear the form for the next delivery
       setSelected(null);
       setQuantity("");
+      setCost("");
       setScanned(0);
       setNote("");
       load();
@@ -104,14 +119,7 @@ export default function StockIn() {
 
       {/* Step 1: choose the item. Step 2: say how much arrived */}
       {!selected && products && (
-        <ProductSelect
-          products={products}
-          onPick={(p) => {
-            setSelected(p);
-            setScanned(0);
-            setMessage("");
-          }}
-        />
+        <ProductSelect products={products} onPick={pick} />
       )}
 
       {selected && (
@@ -158,6 +166,16 @@ export default function StockIn() {
             onCount={setScanned}
           />
           <Field
+            label="Cost per bottle (MK)"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="any"
+            value={cost}
+            onChange={(e) => setCost(e.target.value)}
+            placeholder="e.g. 30000"
+          />
+          <Field
             label="Note (optional)"
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -165,7 +183,8 @@ export default function StockIn() {
           />
 
           <p className="rounded-xl bg-secondary p-3 text-center">
-            Receiving <b>{total} pcs</b> → stock becomes{" "}
+            Receiving <b>{total} pcs</b> at <b>{money(costEach)}</b> each =
+            <b> {money(deliveryCost)}</b> → stock becomes{" "}
             <b>{crateText(selected.currentStock + total)}</b>
           </p>
           <BigButton type="submit" loading={loading} disabled={total < 1}>
