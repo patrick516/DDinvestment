@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { api } from "@/lib/api";
 import { crateText } from "@/lib/format";
@@ -17,27 +17,83 @@ import {
 // The reasons a shelf can hold less than the system thinks
 const reasons = ["Sold without record", "Broken", "Stolen", "Counted wrong"];
 
+// Today as YYYY-MM-DD, the format input[type=date] speaks
+const todayKey = () => new Date().toLocaleDateString("en-CA");
+// "12 Dec" for a YYYY-MM-DD day, so the message reads naturally
+const shortDay = (day: string) =>
+  new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
+
 type Props = {
   product: Product;
+  // The day the page is counting for, so a past day carries into the sheet
+  initialDay?: string;
   onClose: () => void;
   onSaved: () => void;
 };
 
-export default function CountSheet({ product, onClose, onSaved }: Props) {
+export default function CountSheet({
+  product,
+  initialDay,
+  onClose,
+  onSaved,
+}: Props) {
   const [quantity, setQuantity] = useState("");
+  // Which day the count was actually taken. Defaults to today; a past day
+  // compares against the stock the system had on THAT day, not the live one
+  const [date, setDate] = useState(initialDay || todayKey());
+  // What the system said on the chosen past day, null while checking
+  const [pastExpected, setPastExpected] = useState<number | null>(null);
+  const [checking, setChecking] = useState(false);
   // Why is the shelf short? "" = not chosen yet, "Other" = she types it herself
   const [reason, setReason] = useState("");
   const [otherDetail, setOtherDetail] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const isPast = date !== todayKey();
+
+  // A past day's expected stock is not on screen anywhere: ask the server,
+  // which rebuilds it by undoing everything that happened after that day
+  useEffect(() => {
+    if (!isPast) {
+      setPastExpected(null);
+      setChecking(false);
+      return;
+    }
+    let cancelled = false;
+    setChecking(true);
+    setPastExpected(null);
+    api<{ data: { expected: number } }>(
+      `/stock-count/expected?productId=${product._id}&date=${date}`,
+    )
+      .then((r) => {
+        if (!cancelled) setPastExpected(r.data.expected);
+      })
+      .catch(() => {
+        if (!cancelled) setPastExpected(null);
+      })
+      .finally(() => {
+        if (!cancelled) setChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [date, isPast, product._id]);
+
   // Has she typed anything yet? A typed 0 is a real count: nothing left
   const typed = quantity !== "";
   // What she counted, and how far it is from what the system expected
   const counted = Number(quantity) || 0;
-  const diff = counted - product.currentStock;
-  // A shortage: less on the shelf than the system expects
-  const short = typed && diff < 0;
+  // For today that is the live stock; for a past day it is the rebuilt number
+  const expected = isPast ? pastExpected : product.currentStock;
+  // Never score a difference against a number we do not have yet
+  const known = !isPast || pastExpected !== null;
+  const diff = typed && known ? counted - (expected ?? 0) : null;
+  // A shortage: less on the shelf than the system expected
+  const short = diff !== null && diff < 0;
   // The free text behind "Other"
   const reasonText =
     reason === "Other" ? otherDetail.trim() : reason || "";
@@ -49,17 +105,27 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
     text: "Enter how many you see on the shelf.",
     color: "bg-secondary text-muted-foreground",
   };
-  if (typed && diff === 0)
+  if (isPast && checking)
+    result = {
+      text: `Checking what the system said on ${shortDay(date)}...`,
+      color: "bg-secondary text-muted-foreground",
+    };
+  if (isPast && !checking && !known)
+    result = {
+      text: "Could not read that day's stock. Check the date and try again.",
+      color: "bg-destructive/10 text-destructive",
+    };
+  if (typed && known && diff === 0)
     result = {
       text: "Matches the system. Nothing missing.",
       color: "bg-emerald-100 text-emerald-800",
     };
-  if (short)
+  if (short && diff !== null)
     result = {
       text: `${-diff} pcs missing. Tell us why below.`,
       color: "bg-destructive/10 text-destructive",
     };
-  if (typed && diff > 0)
+  if (typed && known && diff !== null && diff > 0)
     result = {
       text: `${diff} pcs more than the system expected.`,
       color: "bg-amber-100 text-amber-800",
@@ -70,6 +136,8 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
     setError("");
     if (!reasonReady)
       return setError("Choose why the pieces are missing");
+    if (isPast && !known)
+      return setError("Could not read that day's stock. Try again.");
     setLoading(true);
     try {
       await api("/stock-count", {
@@ -77,6 +145,9 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
         body: JSON.stringify({
           productId: product._id,
           quantity: counted,
+          // The day the count was taken. The server compares it against
+          // the stock of that day and corrects today's shelf by the difference
+          date,
           // Only a shortage carries a reason; an exact count needs none
           ...(short ? { note: reasonText } : {}),
         }),
@@ -93,7 +164,7 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center">
       <form
         onSubmit={submit}
-        className="glass w-full max-w-md space-y-4 !bg-white/95 p-5"
+        className="glass max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto !bg-white/95 p-5"
       >
         <div className="flex items-center gap-3">
           <Thumb image={product.image} name={product.name} size={64} />
@@ -102,7 +173,9 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
               {product.name} {product.size}
             </p>
             <p className="text-sm text-muted-foreground">
-              System says: {crateText(product.currentStock)}
+              {isPast && known
+                ? `On ${shortDay(date)} the system said: ${crateText(expected ?? 0)}`
+                : `System says: ${crateText(product.currentStock)}`}
             </p>
           </div>
           <button
@@ -114,6 +187,20 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
             <X size={20} />
           </button>
         </div>
+
+        <Field
+          label="Counted on"
+          type="date"
+          value={date}
+          max={todayKey()}
+          onChange={(e) => setDate(e.target.value)}
+        />
+        {isPast && (
+          <p className="rounded-xl bg-amber-100 p-3 text-center text-sm font-medium text-amber-800">
+            Past day: this count corrects the shelf as of {shortDay(date)}.
+            Stock sold since then stays sold.
+          </p>
+        )}
 
         <Field
           label="Quantity counted (pcs)"
@@ -174,7 +261,7 @@ export default function CountSheet({ product, onClose, onSaved }: Props) {
         <BigButton
           type="submit"
           loading={loading}
-          disabled={!typed || !reasonReady}
+          disabled={!typed || !reasonReady || (isPast && !known)}
         >
           Save count
         </BigButton>

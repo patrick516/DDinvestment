@@ -253,6 +253,9 @@ exports.createSale = async (req, res) => {
           product: read,
           unit,
           quantity,
+          // Whole bottles this sale took off the shelf to keep the pool
+          // pouring. Recorded so a past day's stock can be rebuilt.
+          bottlesOpened: opens,
           allocations: drawn.consumed.map((c) => ({
             batch: { _id: c.batch },
             quantity: c.shots,
@@ -325,13 +328,14 @@ exports.createSale = async (req, res) => {
     // Everything was available: save one sale record per item
     const batch = new mongoose.Types.ObjectId();
     const sales = await Sale.insertMany(
-      lines.map(({ product, unit, quantity, allocations, cogs }) => {
+      lines.map(({ product, unit, quantity, bottlesOpened, allocations, cogs }) => {
         const unitPrice =
           unit === "shot" ? product.shotPrice || 0 : product.sellingPrice;
         return {
           product: product._id,
           quantity,
           unit,
+          bottlesOpened: bottlesOpened || 0,
           unitPrice,
           // One cost per piece: what those pieces really cost, across every
           // batch they came from. Old sales keep their own numbers forever.

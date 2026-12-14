@@ -326,6 +326,7 @@ const run = async () => {
     });
     assert.equal(s4.status, 201, "first shot sale");
     assert.equal(s4.data[0].unit, "shot");
+    assert.equal(s4.data[0].bottlesOpened, 1, "the sale records the bottle it opened");
     assert.equal(s4.data[0].costPrice, 6000 / 24, "cost per shot");
     assert.equal(s4.data[0].profit, 5 * 400 - 5 * 250, "shot profit");
     assert.equal(s4.data[0].allocations.length, 1, "one layer drawn");
@@ -358,6 +359,7 @@ const run = async () => {
       body: { items: [{ productId: vodka._id, quantity: 15, unit: "shot" }] },
     });
     assert.equal(s5.status, 201, "pool-only shot sale");
+    assert.equal(s5.data[0].bottlesOpened, 0, "the pool needed no bottle");
     assert.equal(s5.data[0].profit, 15 * 150, "same profit per shot");
     const poolRow = (await api("/products", { token })).data.find(
       (p) => p._id === vodka._id,
@@ -365,6 +367,33 @@ const run = async () => {
     assert.equal(poolRow.currentStock, 0, "no bottles left");
     assert.equal(poolRow.openShots, 4, "4 shots still open");
     ok("15 shots from the pool: 4 left, shelf empty");
+
+    // The backfill rebuilds bottlesOpened for sales that predate the field
+    await mongoose.connect(DB);
+    await mongoose.connection
+      .collection("sales")
+      .updateMany(
+        { product: new mongoose.Types.ObjectId(vodka._id), unit: "shot" },
+        { $unset: { bottlesOpened: "" } },
+      );
+    await mongoose.disconnect();
+    execFileSync("node", ["scripts/backfill-bottles-opened.js"], {
+      cwd: ROOT,
+      env: { ...process.env, MONGODB_URI: DB },
+      stdio: "pipe",
+    });
+    await mongoose.connect(DB);
+    const rebuilt = await mongoose.connection
+      .collection("sales")
+      .find({ product: new mongoose.Types.ObjectId(vodka._id), unit: "shot" })
+      .toArray();
+    await mongoose.disconnect();
+    assert.deepEqual(
+      rebuilt.map((s) => s.bottlesOpened).sort((a, b) => a - b),
+      [0, 1],
+      "backfill replays the pool: first sale opened 1, pool-only opened 0",
+    );
+    ok("backfill rebuilt bottlesOpened for the old shot sales");
 
     // The pool runs dry with no bottles on the shelf: refused, pool intact
     const dry = await api("/sales", {
@@ -477,6 +506,201 @@ const run = async () => {
     assert.equal(lsRow.currentStock, 2, "one bottle opened");
     assert.equal(lsRow.openShots, 22, "pool created: 24 - 2");
     ok("legacy item with no stored pool sells shots (the production bug)");
+
+    // --- back-dated stock take: yesterday's forgotten count --------------
+    const yDate = new Date();
+    yDate.setDate(yDate.getDate() - 1);
+    const yKey = yDate.toLocaleDateString("en-CA");
+    const d2Date = new Date();
+    d2Date.setDate(d2Date.getDate() - 2);
+    const d2Key = d2Date.toLocaleDateString("en-CA");
+    const tDate = new Date();
+    tDate.setDate(tDate.getDate() + 1);
+    const tKey = tDate.toLocaleDateString("en-CA");
+
+    // A drink that physically arrived yesterday, delivery recorded late
+    const bd = await api("/products", {
+      method: "POST",
+      token,
+      body: {
+        name: "Backdated Brandy",
+        category: "Spirits",
+        costPrice: 30000,
+        sellingPrice: 40000,
+        quantity: 0,
+      },
+    });
+    assert.equal(bd.status, 201, "brandy created");
+    const brandy = bd.data;
+    const bIn = await api("/stock-in", {
+      method: "POST",
+      token,
+      body: {
+        productId: brandy._id,
+        quantity: 10,
+        costPerBottle: 30000,
+        date: yKey,
+      },
+    });
+    assert.equal(bIn.status, 201, `back-dated delivery: ${JSON.stringify(bIn)}`);
+    assert.equal(bIn.data.currentStock, 10, "10 on the shelf");
+    ok("delivery entered today but dated yesterday");
+
+    // Three bottles sold today, so the shelf holds 7
+    const bSell = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: brandy._id, quantity: 3 }] },
+    });
+    assert.equal(bSell.status, 201, "sale of 3 today");
+
+    // The preview rebuilds yesterday's shelf: 7 now + 3 sold today = 10
+    const exp = await api(
+      `/stock-count/expected?productId=${brandy._id}&date=${yKey}`,
+      { token },
+    );
+    assert.equal(exp.status, 200, `expected endpoint: ${JSON.stringify(exp)}`);
+    assert.equal(exp.data.expected, 10, "yesterday rebuilt as 10");
+    ok("preview rebuilds yesterday's stock as 10 (7 now + 3 sold today)");
+
+    // She counted 8 yesterday: 2 went missing before today's sales
+    const bCount = await api("/stock-count", {
+      method: "POST",
+      token,
+      body: {
+        productId: brandy._id,
+        quantity: 8,
+        date: yKey,
+        note: "Broken",
+      },
+    });
+    assert.equal(bCount.status, 201, `back-dated count: ${JSON.stringify(bCount)}`);
+    assert.equal(bCount.data.expected, 10, "count compares against that day");
+    assert.equal(bCount.data.shortage, 2, "2 missing yesterday");
+    assert.equal(bCount.data.shortageCost, 60000, "2 at the batch's real cost");
+    const bdList = await api("/products", { token });
+    assert.equal(
+      bdList.data.find((p) => p._id === brandy._id).currentStock,
+      5,
+      "today's shelf corrected by the difference: 7 - 2 = 5",
+    );
+    ok("yesterday's count of 8: shelf corrected 7 -> 5, 3 sold today stay sold");
+
+    // A delivery dated before that count would be counted twice: refused
+    const bIn2 = await api("/stock-in", {
+      method: "POST",
+      token,
+      body: {
+        productId: brandy._id,
+        quantity: 5,
+        costPerBottle: 29000,
+        date: d2Key,
+      },
+    });
+    assert.equal(bIn2.status, 400, "delivery before an existing count refused");
+    ok("delivery dated before the count is refused (would double-count)");
+
+    // Counts enter oldest first: an older day behind an existing count is refused
+    const bOrder = await api("/stock-count", {
+      method: "POST",
+      token,
+      body: { productId: brandy._id, quantity: 9, date: d2Key },
+    });
+    assert.equal(bOrder.status, 400, "out-of-order count refused");
+    ok("counting an older day behind an existing count is refused");
+
+    // Counting tomorrow is refused
+    const bFuture = await api("/stock-count", {
+      method: "POST",
+      token,
+      body: { productId: brandy._id, quantity: 5, date: tKey },
+    });
+    assert.equal(bFuture.status, 400, "future count refused");
+    ok("count for a future day is refused");
+
+    // Today's count still works after a back-dated one
+    const bToday = await api("/stock-count", {
+      method: "POST",
+      token,
+      body: { productId: brandy._id, quantity: 5 },
+    });
+    assert.equal(bToday.status, 201, `same-day count: ${JSON.stringify(bToday)}`);
+    assert.equal(bToday.data.expected, 5, "same-day count sees the live shelf");
+    assert.equal(bToday.data.shortage, 0, "nothing missing today");
+    ok("same-day counting still works after a back-dated count");
+
+    // The delivery history lists both deliveries of the whisky
+    const hist = await api("/stock-in", { token });
+    assert.equal(hist.status, 200, "history endpoint");
+    assert.ok(
+      hist.data.some((e) => e.product.name === "Old Whisky"),
+      "history carries the whisky delivery",
+    );
+    ok("stock-in history lists recorded deliveries");
+
+    // --- deleting a wrongly added drink ----------------------------------
+    const wrong = await api("/products", {
+      method: "POST",
+      token,
+      body: {
+        name: "Wrong Lager",
+        category: "Beer",
+        costPrice: 1000,
+        sellingPrice: 1500,
+        quantity: 6,
+        barcode: "999000111",
+      },
+    });
+    assert.equal(wrong.status, 201, `wrong drink added: ${JSON.stringify(wrong)}`);
+    const del = await api(`/products/${wrong.data._id}`, {
+      method: "DELETE",
+      token,
+    });
+    assert.equal(del.status, 200, `delete: ${JSON.stringify(del)}`);
+    const afterDel = await api("/products", { token });
+    assert.ok(
+      !afterDel.data.some((p) => p._id === wrong.data._id),
+      "deleted drink is gone from the list",
+    );
+    // Attendants may never delete
+    const delAtt = await api(`/products/${wrong.data._id}`, {
+      method: "DELETE",
+      token: login.token,
+    });
+    assert.equal(delAtt.status, 403, "attendant cannot delete");
+    ok("owner deletes a wrongly added drink, attendant is refused");
+
+    // Re-adding the same name and barcode revives the record instead of
+    // failing with "already exists"
+    const again = await api("/products", {
+      method: "POST",
+      token,
+      body: {
+        name: "Wrong Lager",
+        category: "Beer",
+        costPrice: 1100,
+        sellingPrice: 1600,
+        quantity: 6,
+        barcode: "999000111",
+      },
+    });
+    assert.equal(
+      again.status,
+      201,
+      `re-add after delete: ${JSON.stringify(again)}`,
+    );
+    assert.equal(again.data._id, wrong.data._id, "the same record came back");
+    assert.equal(again.data.isActive, true, "active again");
+    assert.equal(again.data.currentStock, 6, "fresh opening stock applied");
+    assert.equal(again.data.sellingPrice, 1600, "the new price was saved");
+    const pur5 = await api(
+      `/reports/purchases?period=year&productId=${again.data._id}`,
+      { token },
+    );
+    assert.equal(pur5.data.length, 2, "old voided batch + fresh opening batch");
+    assert.equal(pur5.data[0].remaining, 0, "the old batch was voided");
+    assert.equal(pur5.data[1].remaining, 6, "the fresh batch holds 6");
+    ok("re-adding the same drink revives it with the new opening stock");
 
     console.log("\nPhase 1 + 2 smoke test passed.");
   } finally {

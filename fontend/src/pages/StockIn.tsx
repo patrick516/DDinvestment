@@ -1,23 +1,38 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api";
 import { crateText, money } from "@/lib/format";
-import type { Product } from "@/types";
+import type { Product, StockInRecord } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 import ProductSelect from "@/components/ProductSelect";
 import ScanCounter from "@/components/ScanCounter";
 import Thumb from "@/components/Thumb";
 
+// Today as YYYY-MM-DD, the format input[type=date] speaks
+const todayKey = () => new Date().toLocaleDateString("en-CA");
+// "Mon 12 Dec 2026" for a YYYY-MM-DD day
+const dayLabel = (day: string) =>
+  new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
 export default function StockIn() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const [products, setProducts] = useState<Product[] | null>(null);
+  // "new" = the delivery form, "history" = every delivery already recorded
+  const [tab, setTab] = useState<"new" | "history">("new");
   const [selected, setSelected] = useState<Product | null>(null);
   const [quantity, setQuantity] = useState("");
   // What one bottle of this delivery costs. Pre-filled with the last cost,
   // so the owner only changes it when the price actually changed.
   const [cost, setCost] = useState("");
+  // The day the delivery arrived. Back-date it if it was forgotten yesterday
+  const [date, setDate] = useState(todayKey());
   // Units counted by the optional scanner; the quantity field stays the truth
   const [scanned, setScanned] = useState(0);
   const [note, setNote] = useState("");
@@ -26,6 +41,11 @@ export default function StockIn() {
   const [loading, setLoading] = useState(false);
   // Remembers which scan or Replenish tap we already used
   const handled = useRef("");
+  // History: the deliveries, and the date filter over them
+  const [rows, setRows] = useState<StockInRecord[] | null>(null);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [historyError, setHistoryError] = useState("");
 
   const load = () =>
     api<{ data: Product[] }>("/products")
@@ -37,6 +57,23 @@ export default function StockIn() {
   useEffect(() => {
     load();
   }, []);
+
+  // Every delivery in the chosen window, newest first
+  useEffect(() => {
+    if (tab !== "history") return;
+    setHistoryError("");
+    const q = new URLSearchParams();
+    if (from) q.set("from", from);
+    if (to) q.set("to", to);
+    const suffix = q.toString() ? `?${q.toString()}` : "";
+    api<{ data: StockInRecord[] }>(`/stock-in${suffix}`)
+      .then((r) => setRows(r.data))
+      .catch((err) =>
+        setHistoryError(
+          err instanceof Error ? err.message : "Something went wrong",
+        ),
+      );
+  }, [tab, from, to]);
 
   // Choosing an item pre-fills the cost with the last one she paid
   const pick = (p: Product) => {
@@ -53,6 +90,7 @@ export default function StockIn() {
     handled.current = location.key;
     const p = products.find((x) => x._id === id);
     if (p) {
+      setTab("new");
       pick(p);
     }
     setParams({}, { replace: true });
@@ -62,6 +100,7 @@ export default function StockIn() {
   const total = Number(quantity) || 0;
   const costEach = cost === "" ? 0 : Number(cost) || 0;
   const deliveryCost = total * costEach;
+  const isPastDate = date !== todayKey();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -77,16 +116,20 @@ export default function StockIn() {
           // This delivery's own cost, kept in its own batch so the bottles
           // already on the shelf keep costing what they always cost
           costPerBottle: cost === "" ? undefined : Number(cost),
+          // The day it arrived: a past day becomes its own FIFO batch from
+          // that day, with this delivery's price
+          date,
           note,
         }),
       });
       setMessage(
-        `Added ${total} pcs of ${selected.name}. Stock is now ${crateText(r.data.currentStock)}.`,
+        `Added ${total} pcs of ${selected.name}${isPastDate ? ` (dated ${dayLabel(date)})` : ""}. Stock is now ${crateText(r.data.currentStock)}.`,
       );
       // Clear the form for the next delivery
       setSelected(null);
       setQuantity("");
       setCost("");
+      setDate(todayKey());
       setScanned(0);
       setNote("");
       load();
@@ -97,6 +140,117 @@ export default function StockIn() {
     }
   };
 
+  // Deliveries grouped under their own day, newest day first
+  const groups = useMemo(() => {
+    const map = new Map<string, StockInRecord[]>();
+    for (const r of rows ?? []) {
+      const key = new Date(r.date).toLocaleDateString("en-CA");
+      const list = map.get(key);
+      if (list) list.push(r);
+      else map.set(key, [r]);
+    }
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [rows]);
+
+  // The two tabs, same pill style as the Reports page
+  const Tabs = (
+    <div className="flex gap-2">
+      {(
+        [
+          ["new", "New delivery"],
+          ["history", "History"],
+        ] as const
+      ).map(([k, label]) => (
+        <button
+          key={k}
+          onClick={() => setTab(k)}
+          className={`rounded-full px-5 py-2 text-sm font-medium transition ${tab === k ? "bg-primary text-primary-foreground" : "glass !rounded-full"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (tab === "history") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h1 className="text-2xl font-bold">Stock In</h1>
+          <p className="text-sm text-muted-foreground">
+            Every delivery already recorded, newest first.
+          </p>
+        </div>
+        {Tabs}
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field
+            label="From"
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+          <Field
+            label="To"
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </div>
+
+        {historyError && (
+          <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+            {historyError}
+          </p>
+        )}
+        {rows && rows.length === 0 && (
+          <p className="glass p-6 text-center text-sm text-muted-foreground">
+            No deliveries{from || to ? " in that period" : " recorded yet"}
+          </p>
+        )}
+        {rows && rows.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {rows.length} {rows.length === 1 ? "delivery" : "deliveries"}
+            {from || to
+              ? ` from ${from ? dayLabel(from) : "the start"} to ${to ? dayLabel(to) : "today"}`
+              : ""}
+          </p>
+        )}
+
+        <div className="space-y-4">
+          {groups.map(([day, list]) => (
+            <div key={day} className="space-y-2">
+              <h2 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
+                {dayLabel(day)}
+              </h2>
+              <div className="space-y-2">
+                {list.map((r) => (
+                  <div
+                    key={r._id}
+                    className="glass flex items-center gap-3 p-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">
+                        {r.product.name} {r.product.size}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {crateText(r.quantity)} at {money(r.costPerBottle)} each
+                        {r.note ? ` · ${r.note}` : ""}
+                      </p>
+                    </div>
+                    <p className="shrink-0 font-semibold">
+                      {money(r.quantity * r.costPerBottle)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <div>
@@ -105,6 +259,7 @@ export default function StockIn() {
           Record a delivery you received.
         </p>
       </div>
+      {Tabs}
 
       {message && (
         <p className="rounded-xl bg-emerald-100 p-3 font-medium text-emerald-800">
@@ -148,6 +303,20 @@ export default function StockIn() {
               Change
             </button>
           </div>
+
+          <Field
+            label="Date received"
+            type="date"
+            value={date}
+            max={todayKey()}
+            onChange={(e) => setDate(e.target.value || todayKey())}
+          />
+          {isPastDate && (
+            <p className="rounded-xl bg-amber-100 p-3 text-center text-sm font-medium text-amber-800">
+              Back-dated: these bottles join the shelf as their own batch from{" "}
+              {dayLabel(date)}, keeping this delivery's price.
+            </p>
+          )}
 
           <Field
             label="Quantity (pcs)"

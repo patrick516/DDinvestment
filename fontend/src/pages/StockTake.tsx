@@ -5,14 +5,17 @@ import { crateText } from "@/lib/format";
 import type { Product, StockCountRecord } from "@/types";
 import CategoryChips from "@/components/CategoryChips";
 import CountSheet from "@/components/CountSheet";
+import Field from "@/components/Field";
 import Thumb from "@/components/Thumb";
 
 export default function StockTake() {
   const [products, setProducts] = useState<Product[] | null>(null);
-  // The counts saved today
+  // The counts saved on the chosen day
   const [counts, setCounts] = useState<StockCountRecord[]>([]);
   // The item whose count window is open
   const [open, setOpen] = useState<Product | null>(null);
+  // Which day is being counted / reviewed, as YYYY-MM-DD
+  const [day, setDay] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [error, setError] = useState("");
@@ -21,21 +24,32 @@ export default function StockTake() {
     setError(err instanceof Error ? err.message : "Something went wrong");
   // Today as YYYY-MM-DD, so "counted today" survives closing the app and coming back
   const today = new Date().toLocaleDateString("en-CA");
+  const isPast = day !== today;
+  // "12 Dec 2026" for the headings
+  const dayLabel = new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 
   const load = () => {
     api<{ data: Product[] }>("/products")
       .then((r) => setProducts(r.data))
       .catch(onError);
-    api<{ data: StockCountRecord[] }>(`/stock-count?from=${today}`)
+    // Only the chosen day's counts: today's progress, or yesterday's sheet
+    // she is filling in after forgetting it
+    api<{ data: StockCountRecord[] }>(
+      `/stock-count?from=${day}&to=${day}`,
+    )
       .then((r) => setCounts(r.data))
       .catch(onError);
   };
 
   useEffect(() => {
     load();
-  }, []);
+  }, [day]);
 
-  // The newest count of each item today (the list comes newest first)
+  // The newest count of each item on the chosen day (the list comes newest first)
   const latest = new Map<string, StockCountRecord>();
   for (const c of counts)
     if (!latest.has(c.product._id)) latest.set(c.product._id, c);
@@ -73,11 +87,24 @@ export default function StockTake() {
         </p>
       </div>
 
-      {/* Progress for today */}
-      <div className="glass space-y-2 p-4">
+      {/* Which day is being counted. Back-date it if yesterday was forgotten */}
+      <div className="glass space-y-3 p-4">
+        <Field
+          label="Count for"
+          type="date"
+          value={day}
+          max={today}
+          onChange={(e) => setDay(e.target.value || today)}
+        />
+        {isPast && (
+          <p className="rounded-xl bg-amber-100 p-3 text-sm font-medium text-amber-800">
+            Reviewing {dayLabel}. Counts saved here are compared against the
+            stock the system had on that day, then applied to today's shelf.
+          </p>
+        )}
         <div className="flex justify-between text-sm">
           <span className="font-medium">
-            {done} of {all.length} counted today
+            {done} of {all.length} counted on {isPast ? dayLabel : "today"}
           </span>
           <span className="text-muted-foreground">{pct}%</span>
         </div>
@@ -158,6 +185,7 @@ export default function StockTake() {
       {open && (
         <CountSheet
           product={open}
+          initialDay={day}
           onClose={() => setOpen(null)}
           onSaved={() => {
             setOpen(null);

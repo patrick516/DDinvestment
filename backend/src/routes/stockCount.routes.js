@@ -5,6 +5,8 @@ const router = express.Router();
 const c = require("../controllers/stockCount.controller");
 
 router.get("/", c.getStockCounts);
+// What the shelf should have held on a given day, for the count form
+router.get("/expected", c.getExpected);
 router.post("/", c.createStockCount);
 
 module.exports = router;

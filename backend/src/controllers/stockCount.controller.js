@@ -4,12 +4,25 @@ const StockBatch = require("../models/StockBatch");
 const Product = require("../models/Product");
 const Loss = require("../models/Loss");
 const fifo = require("../utils/fifo");
+const expectedStock = require("../utils/expectedStock");
 
 // POST /api/stock-count: save the count of one drink
 exports.createStockCount = async (req, res) => {
   try {
     // Values sent by the app. Missing numbers become 0
-    const { productId, date } = req.body;
+    const { productId } = req.body;
+    // The day the count was taken. Defaults to now, so counting today
+    // behaves exactly as it always has.
+    const date = expectedStock.parseDay(req.body.date);
+    if (!date)
+      return res.status(400).json({ success: false, message: "Enter a valid date" });
+    // Nobody counts the shelf tomorrow
+    if (expectedStock.isFutureDay(date))
+      return res.status(400).json({
+        success: false,
+        message: "You cannot count for a future day",
+      });
+
     // How many pieces were counted (accepts quantity or the older bottles field)
     const counted = Number(req.body.quantity) || Number(req.body.bottles) || 0;
     // Why the shelf is short, e.g. "Broken" or her own words
@@ -22,7 +35,23 @@ exports.createStockCount = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Drink not found" });
 
-    const expected = product.currentStock;
+    // Counts must be entered oldest first. A later count already fixed the
+    // shelf against its own numbers, so slipping an earlier day in behind it
+    // would silently rewrite history.
+    const later = await StockCount.findOne({
+      product: product._id,
+      date: { $gt: expectedStock.endOfDay(date) },
+    }).select("date");
+    if (later)
+      return res.status(400).json({
+        success: false,
+        message: `A stock count after ${date.toLocaleDateString("en-GB")} already exists for this item. Enter counts from the oldest day first.`,
+      });
+
+    // What the system should have said on that day. For a count dated today
+    // this is just the live stock; for yesterday it undoes everything that
+    // happened after the count was taken.
+    const expected = await expectedStock.expectedStockAsOf(product, date);
     const difference = counted - expected;
     // How much is missing from the shelf. A surplus is never a shortage.
     const shortage = Math.max(0, expected - counted);
@@ -121,9 +150,14 @@ exports.createStockCount = async (req, res) => {
       }
     }
 
-    // The shelf is the truth now: stock becomes whatever was counted
-    product.currentStock = counted;
-    await product.save();
+    // The shelf is the truth now: move today's stock by the difference the
+    // count found. A count dated today lands on the counted number, exactly
+    // as before. A count from yesterday only corrects what yesterday's count
+    // missed, so bottles sold since then stay sold.
+    await Product.updateOne(
+      { _id: product._id },
+      { $inc: { currentStock: difference } },
+    );
 
     // Lo que falta abre una deuda en el libro de recuperación: la tienda queda
     // pendiente por ese monto a precio de costo, hasta que se vuelva a ganar
@@ -144,18 +178,56 @@ exports.createStockCount = async (req, res) => {
   }
 };
 
+// GET /api/stock-count/expected?productId=...&date=YYYY-MM-DD: what the
+// system should have said on that day, so the form can show it before she
+// saves a back-dated count
+exports.getExpected = async (req, res) => {
+  try {
+    const { productId } = req.query;
+    const date = expectedStock.parseDay(req.query.date);
+    if (!productId || !date)
+      return res.status(400).json({
+        success: false,
+        message: "An item and a date are needed",
+      });
+
+    const product = await Product.findById(productId).select(
+      "name currentStock",
+    );
+    if (!product)
+      return res
+        .status(404)
+        .json({ success: false, message: "Drink not found" });
+
+    const expected = await expectedStock.expectedStockAsOf(product, date);
+    res.json({
+      success: true,
+      data: {
+        expected,
+        currentStock: product.currentStock,
+        date,
+      },
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
+
 exports.getStockCounts = async (req, res) => {
   const filter = {};
 
   if (req.query.productId) filter.product = req.query.productId;
   if (req.query.from || req.query.to) {
     filter.date = {};
-
-    if (req.query.from) filter.date.$gte = new Date(req.query.from);
+    // from = first moment of that day, to = last moment of that day,
+    // both on the shop's own calendar, not UTC
+    if (req.query.from) {
+      const start = expectedStock.dayStart(req.query.from);
+      if (start) filter.date.$gte = start;
+    }
     if (req.query.to) {
-      const end = new Date(req.query.to);
-      end.setHours(23, 59, 59, 999);
-      filter.date.$lte = end;
+      const end = expectedStock.endOfDay(expectedStock.parseDay(req.query.to));
+      if (end) filter.date.$lte = end;
     }
   }
 

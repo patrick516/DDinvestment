@@ -12,6 +12,10 @@ const saleSchema = new mongoose.Schema(
     quantity: { type: Number, required: true, min: 1 },
     // What was sold: a whole bottle, or a shot poured from one
     unit: { type: String, enum: ["bottle", "shot"], default: "bottle" },
+    // Shot sales only: how many whole bottles the pool had to open to pour
+    // these shots. Needed to rebuild what the shelf held on a past day.
+    // 0 for bottle sales and for shots covered by the open pool.
+    bottlesOpened: { type: Number, default: 0, min: 0 },
     // Prices at the moment of the sale, so later price changes never change old sales
     unitPrice: { type: Number, required: true },
     costPrice: { type: Number, required: true },

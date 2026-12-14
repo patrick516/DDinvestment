@@ -9,6 +9,7 @@
     "test": "node --test 'test/**/*.test.js'",
     "smoke": "node scripts/smoke-phase1.js",
     "migrate:batches": "node scripts/create-opening-batches.js",
+    "backfill:shots": "node scripts/backfill-bottles-opened.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",

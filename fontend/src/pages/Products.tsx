@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { Pencil, Plus, ScanBarcode, Search, Wine } from "lucide-react";
+import { Pencil, Plus, ScanBarcode, Search, Trash2, Wine } from "lucide-react";
 import { api, imageUrl } from "@/lib/api";
 import { crateText, unitCost } from "@/lib/format";
 import type { LayoutContext, Product } from "@/types";
@@ -21,6 +21,10 @@ export default function Products() {
   const [form, setForm] = useState<FormState>(null);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState("");
+  // The drink waiting in the delete confirmation sheet
+  const [confirm, setConfirm] = useState<Product | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   // Get the whole item list from the backend
   const load = () =>
@@ -55,6 +59,24 @@ export default function Products() {
   );
   // Category names already used, for the suggestions in the form
   const categories = [...new Set((products ?? []).map((p) => p.category))];
+
+  // Take the wrongly added drink off the system, then refresh the list
+  const doDelete = async () => {
+    if (!confirm) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await api(`/products/${confirm._id}`, { method: "DELETE" });
+      setConfirm(null);
+      load();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Something went wrong",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -148,13 +170,25 @@ export default function Products() {
                 )}
               </div>
               {isOwner && (
-                <button
-                  onClick={() => setForm({ product: p })}
-                  aria-label="Edit"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl hover:bg-accent"
-                >
-                  <Pencil size={18} />
-                </button>
+                <div className="flex shrink-0 gap-1">
+                  <button
+                    onClick={() => setForm({ product: p })}
+                    aria-label="Edit"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl hover:bg-accent"
+                  >
+                    <Pencil size={18} />
+                  </button>
+                  <button
+                    onClick={() => {
+                      setDeleteError("");
+                      setConfirm(p);
+                    }}
+                    aria-label="Delete"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl text-destructive hover:bg-destructive/10"
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                </div>
               )}
             </article>
           );
@@ -175,6 +209,76 @@ export default function Products() {
             load();
           }}
         />
+      )}
+
+      {/* Delete confirmation: slides up from the bottom on a phone,
+          centres itself on a bigger screen */}
+      {confirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
+          onClick={() => {
+            if (!deleting) setConfirm(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-label={`Delete ${confirm.name}`}
+            className="glass w-full max-w-md space-y-4 !bg-white/95 p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
+                <Trash2 size={22} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-lg font-bold">
+                  Delete {confirm.name} {confirm.size}?
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Added by mistake? Take it off the system.
+                </p>
+              </div>
+            </div>
+
+            <ul className="space-y-2 text-sm text-muted-foreground">
+              <li>It disappears from your lists, search and the scanner.</li>
+              <li>
+                Sales and deliveries already recorded stay in your reports.
+              </li>
+              {confirm.currentStock > 0 && (
+                <li className="font-medium text-destructive">
+                  The {crateText(confirm.currentStock)} on the shelf will stop
+                  counting as stock.
+                </li>
+              )}
+            </ul>
+
+            {deleteError && (
+              <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+                {deleteError}
+              </p>
+            )}
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirm(null)}
+                disabled={deleting}
+                className="h-12 flex-1 rounded-2xl border border-border bg-white/70 font-semibold transition active:scale-95 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={doDelete}
+                disabled={deleting}
+                className="h-12 flex-1 rounded-2xl bg-destructive font-semibold text-white transition active:scale-95 disabled:opacity-60"
+              >
+                {deleting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

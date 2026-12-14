@@ -82,6 +82,16 @@ export type StockCountRecord = {
   date: string;
 };
 
+// One delivery as the stock-in history lists it
+export type StockInRecord = {
+  _id: string;
+  product: { _id: string; name: string; size: string };
+  quantity: number;
+  costPerBottle: number;
+  note?: string;
+  date: string;
+};
+
 // One item that sold in the chosen period
 export type ReportRow = {
   productId: string;

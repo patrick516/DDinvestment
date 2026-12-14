@@ -39,7 +39,36 @@ exports.createProduct = async (req, res) => {
       !String(data.image).startsWith("https://res.cloudinary.com/")
     )
       delete data.image;
-    const product = await Product.create(data);
+
+    // A deleted drink still holds its place in the unique name and barcode
+    // indexes, so re-adding it must bring the old record back to life
+    // instead of failing with "already exists"
+    const ghost = await Product.findOne({
+      isActive: false,
+      $or: [
+        { name: data.name, size: data.size || "" },
+        ...(data.barcode ? [{ barcode: data.barcode }] : []),
+      ],
+    });
+
+    let product;
+    if (ghost) {
+      // Reactivate first: if the new details clash with a live drink the
+      // index refuses and nothing has been touched yet
+      product = await Product.findByIdAndUpdate(
+        ghost._id,
+        { ...data, isActive: true },
+        { new: true, runValidators: true },
+      );
+      // The old entry is void: whatever it claimed to hold is replaced by
+      // the opening stock she just typed. Sales already made stay on record.
+      await StockBatch.updateMany(
+        { product: ghost._id, remaining: { $gt: 0 } },
+        { $set: { remaining: 0 } },
+      );
+    } else {
+      product = await Product.create(data);
+    }
 
     // Opening stock also counts as a delivery, so reports stay consistent,
     // and it becomes its own batch at the cost the owner typed
@@ -150,6 +179,33 @@ exports.updateProduct = async (req, res) => {
     }
 
     res.json({ success: true, data: product });
+  } catch (err) {
+    handleError(err, res);
+  }
+};
+
+// DELETE /api/products/:id: take a wrongly added drink off the system
+exports.deleteProduct = async (req, res) => {
+  try {
+    const product = await Product.findById(req.params.id);
+    if (!product)
+      return res
+        .status(404)
+        .json({ success: false, message: "Drink not found" });
+
+    // Hide, never destroy: sales, counts and deliveries keep the name and
+    // stay in the reports, but the drink disappears from every list, the
+    // search and the scanner. Re-adding the same name or barcode later
+    // brings this record back to life.
+    await Product.updateOne(
+      { _id: product._id },
+      { $set: { isActive: false }, $unset: { recovery: "" } },
+    );
+
+    res.json({
+      success: true,
+      data: { ...product.toObject(), isActive: false },
+    });
   } catch (err) {
     handleError(err, res);
   }

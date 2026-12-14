@@ -11,5 +11,7 @@ router.get("/low-stock", c.getLowStock);
 router.get("/", c.getProducts);
 router.post("/", allow("owner"), c.createProduct);
 router.put("/:id", allow("owner"), c.updateProduct);
+// Remove a wrongly added drink: hidden everywhere, history kept
+router.delete("/:id", allow("owner"), c.deleteProduct);
 
 module.exports = router;

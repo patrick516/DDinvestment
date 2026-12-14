@@ -1,13 +1,26 @@
 // We need both models: one to save the delivery, one to raise the stock
 const StockIn = require("../models/StockIn");
 const StockBatch = require("../models/StockBatch");
+const StockCount = require("../models/StockCount");
 const Product = require("../models/Product");
+const expectedStock = require("../utils/expectedStock");
 
 // POST /api/stock-in: record a delivery
 exports.createStockIn = async (req, res) => {
   try {
     // Take the values the app sent. Missing numbers become 0
-    const { productId, note, date } = req.body;
+    const { productId, note } = req.body;
+    // The day the delivery arrived. Defaults to now. A past date makes its
+    // own FIFO batch from that day, so an old price never mixes with a new one.
+    const date = expectedStock.parseDay(req.body.date);
+    if (!date)
+      return res.status(400).json({ success: false, message: "Enter a valid date" });
+    // Nobody receives a delivery tomorrow
+    if (expectedStock.isFutureDay(date))
+      return res.status(400).json({
+        success: false,
+        message: "You cannot record a delivery for a future day",
+      });
     // How many pieces arrived (accepts quantity or the older bottles field)
     const quantity = Number(req.body.quantity) || Number(req.body.bottles) || 0;
 
@@ -18,10 +31,24 @@ exports.createStockIn = async (req, res) => {
         .json({ success: false, message: "Drink not found" });
 
     if (quantity < 1) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Enter at least 1 piece" });
+      return res.status(400).json({
+        success: false,
+        message: "Enter at least 1 piece",
+      });
     }
+
+    // A count taken after this delivery's day already counted whatever was
+    // physically on the shelf, so adding this delivery again would count it
+    // twice. Deliveries must be entered before the counts that follow them.
+    const laterCount = await StockCount.findOne({
+      product: product._id,
+      date: { $gt: expectedStock.endOfDay(date) },
+    }).select("date");
+    if (laterCount)
+      return res.status(400).json({
+        success: false,
+        message: `A stock count on ${laterCount.date.toLocaleDateString("en-GB")} already exists for this item. That count included everything on the shelf, so entering this delivery again would count it twice.`,
+      });
 
     // What this delivery cost per bottle. It is pre-filled with the last cost
     // on the form, so it only changes when the price actually changed.
@@ -85,13 +112,14 @@ exports.getStockIns = async (req, res) => {
   const filter = {};
   if (req.query.from || req.query.to) {
     filter.date = {};
-    // from = start of that day
-    if (req.query.from) filter.date.$gte = new Date(req.query.from);
+    // from = first moment of that day, to = last moment of that day
+    if (req.query.from) {
+      const start = expectedStock.dayStart(req.query.from);
+      if (start) filter.date.$gte = start;
+    }
     if (req.query.to) {
-      // to = end of that day, so the last day is included
-      const end = new Date(req.query.to);
-      end.setHours(23, 59, 59, 999);
-      filter.date.$lte = end;
+      const end = expectedStock.endOfDay(expectedStock.parseDay(req.query.to));
+      if (end) filter.date.$lte = end;
     }
   }
   // populate swaps the product id for the drink's name and size. Newest first
