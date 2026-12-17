@@ -9,14 +9,16 @@ cloudinary.config({
   secure: true,
 });
 
-// Uploads a PDF (as a Buffer) to the reports folder and returns Cloudinary's answer
-exports.uploadPdf = (buffer, publicId) =>
+// Uploads a PDF (as a Buffer) to Cloudinary and returns Cloudinary's answer.
+// Buyer documents go to "dd-investment/documents"; daily reports keep the
+// original "dd-investment/reports" folder (the default).
+exports.uploadPdf = (buffer, publicId, folder = "dd-investment/reports") =>
   new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       // "raw" is how Cloudinary stores files that are not pictures. overwrite lets a day be saved again
       {
         resource_type: "raw",
-        folder: "dd-investment/reports",
+        folder,
         public_id: publicId,
         overwrite: true,
       },

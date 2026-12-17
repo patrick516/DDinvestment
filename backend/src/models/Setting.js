@@ -4,6 +4,10 @@ const mongoose = require("mongoose");
 const settingSchema = new mongoose.Schema(
   {
     lowStockThreshold: { type: Number, default: 10, min: 0 },
+    // Shop contact details printed at the bottom of every buyer document
+    whatsappNumber: { type: String, trim: true, default: "" },
+    address: { type: String, trim: true, default: "" },
+    contactPhone: { type: String, trim: true, default: "" },
   },
   { timestamps: true },
 );

@@ -19,6 +19,8 @@ import StockIn from "@/pages/StockIn";
 import StockTake from "@/pages/StockTake";
 import Reports from "@/pages/Reports";
 import Recovery from "@/pages/Recovery";
+import Debtors from "@/pages/Debtors";
+import Documents from "@/pages/Documents";
 import Settings from "@/pages/Settings";
 import Profile from "@/pages/Profile";
 
@@ -51,6 +53,16 @@ export default function App() {
           <Route path="/low-stock" element={<LowStock />} />
           <Route path="/products" element={<Products />} />
           <Route path="/sell" element={<Sell />} />
+          {/* Who owes money: both roles record payments and send reminders */}
+          <Route path="/debtors" element={<Debtors />} />
+          <Route
+            path="/documents"
+            element={
+              <OwnerOnly>
+                <Documents />
+              </OwnerOnly>
+            }
+          />
           <Route
             path="/stock-in"
             element={

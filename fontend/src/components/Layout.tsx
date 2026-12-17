@@ -10,6 +10,8 @@ import {
   Bell,
   Boxes,
   ClipboardCheck,
+  FileText,
+  HandCoins,
   LayoutDashboard,
   LogOut,
   PackagePlus,
@@ -50,6 +52,9 @@ const menu: Group[] = [
   {
     label: "Records",
     items: [
+      // Both roles: attendants take payments and send reminders too
+      { to: "/debtors", text: "Owed", icon: HandCoins },
+      { to: "/documents", text: "Documents", icon: FileText, ownerOnly: true },
       { to: "/reports", text: "Reports", icon: TrendingUp, ownerOnly: true },
       { to: "/recovery", text: "Recover losses", icon: Undo2, ownerOnly: true },
     ],
@@ -63,7 +68,14 @@ const menu: Group[] = [
   },
 ];
 
-const tabPaths = ["/", "/sell", "/stock-in", "/stock-take", "/products"];
+const tabPaths = [
+  "/",
+  "/sell",
+  "/stock-in",
+  "/stock-take",
+  "/products",
+  "/debtors",
+];
 
 export default function Layout() {
   const navigate = useNavigate();

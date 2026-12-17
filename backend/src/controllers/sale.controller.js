@@ -3,9 +3,12 @@ const Sale = require("../models/Sale");
 const Product = require("../models/Product");
 const StockBatch = require("../models/StockBatch");
 const User = require("../models/User");
+const CreditSale = require("../models/CreditSale");
 const fifo = require("../utils/fifo");
 const shots = require("../utils/shots");
 const recovery = require("../utils/recovery");
+const { normalizePhone, isPhone } = require("../utils/whatsapp");
+const { issueDocument } = require("../utils/issue");
 
 // Turn an $inc object into its opposite, so a failure can give everything back
 const invert = (inc) =>
@@ -83,6 +86,26 @@ exports.createSale = async (req, res) => {
         unit,
         quantity,
       });
+  }
+
+  // Optional: goods taken on loan. The buyer block is validated before
+  // anything leaves the shelf, so a bad phone never half-sells.
+  const buyerRaw = req.body.buyer;
+  let buyer = null;
+  if (buyerRaw) {
+    const firstName = String(buyerRaw.firstName || "").trim();
+    const lastName = String(buyerRaw.lastName || "").trim();
+    const phone = normalizePhone(buyerRaw.phone);
+    if (!firstName)
+      return res
+        .status(400)
+        .json({ success: false, message: "Enter the buyer's first name" });
+    if (!isPhone(phone))
+      return res.status(400).json({
+        success: false,
+        message: "Enter a valid phone number for the buyer",
+      });
+    buyer = { firstName, lastName, phone };
   }
 
   // Everything we changed, kept so a failure can give it all back:
@@ -367,7 +390,48 @@ exports.createSale = async (req, res) => {
     }
 
     const total = sales.reduce((sum, s) => sum + s.total, 0);
-    res.status(201).json({ success: true, total, data: sales });
+
+    // Goods on loan: save the debt against the buyer. Same stock, same
+    // reports as any sale — only the money arrives later. The quotation
+    // PDF is best-effort (issueDocument returns null instead of throwing),
+    // so a slow upload can never undo goods that already left the shelf.
+    let credit = null;
+    if (buyer) {
+      const doc = await CreditSale.create({
+        buyer,
+        items: lines.map(({ product, unit, quantity }) => {
+          const unitPrice =
+            unit === "shot" ? product.shotPrice || 0 : product.sellingPrice;
+          const name = [product.name, product.size].filter(Boolean).join(" ");
+          return {
+            product: product._id,
+            name,
+            quantity,
+            unit,
+            unitPrice,
+            total: quantity * unitPrice,
+          };
+        }),
+        total,
+        balance: total,
+        batch,
+        soldBy: req.user._id,
+      });
+      const issued = await issueDocument("quotation", doc, {
+        userId: req.user._id,
+      });
+      if (issued) {
+        doc.quotationUrl = issued.url;
+        await doc.save();
+      }
+      credit = {
+        id: doc._id,
+        pdfUrl: issued ? issued.url : "",
+        whatsappUrl: issued ? issued.whatsappUrl : "",
+      };
+    }
+
+    res.status(201).json({ success: true, total, data: sales, credit });
   } catch (err) {
     // Something failed after the retries: give back the pool, then the
     // batches, then the stock (an empty list here is already undone)

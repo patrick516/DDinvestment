@@ -49,6 +49,18 @@ app.use(
   require("./src/routes/product.routes"),
 );
 app.use("/api/sales", protect, hideCost, require("./src/routes/sale.routes"));
+// Loan sales and payments: both roles. Documents archive: owner only.
+app.use(
+  "/api/credit-sales",
+  protect,
+  require("./src/routes/creditSale.routes"),
+);
+app.use(
+  "/api/documents",
+  protect,
+  allow("owner"),
+  require("./src/routes/document.routes"),
+);
 app.use(
   "/api/uploads",
   protect,

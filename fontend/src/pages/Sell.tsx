@@ -4,11 +4,19 @@ import {
   useOutletContext,
   useSearchParams,
 } from "react-router-dom";
-import { ChevronDown, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  Minus,
+  Plus,
+  ShoppingCart,
+  Trash2,
+  MessageCircle,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import { unitCost } from "@/lib/format";
-import type { LayoutContext, Product } from "@/types";
+import type { LayoutContext, Product, SaleCredit } from "@/types";
 import BigButton from "@/components/BigButton";
+import Field from "@/components/Field";
 import ProductSelect from "@/components/ProductSelect";
 import Thumb from "@/components/Thumb";
 
@@ -46,6 +54,15 @@ export default function Sell() {
   const [error, setError] = useState("");
   // The total of the sale that was just completed
   const [doneTotal, setDoneTotal] = useState<number | null>(null);
+  // Set when goods went on loan: the quotation link to send on WhatsApp
+  const [doneCredit, setDoneCredit] = useState<SaleCredit | null>(null);
+  // "cash" = paid now, "loan" = goods taken, pay later
+  const [mode, setMode] = useState<"cash" | "loan">("cash");
+  const [buyer, setBuyer] = useState({
+    firstName: "",
+    lastName: "",
+    phone: "",
+  });
   const [loading, setLoading] = useState(false);
   // Remembers which scan we already added, so it is never added twice
   const handled = useRef("");
@@ -64,6 +81,7 @@ export default function Sell() {
   // Add one piece of an item to the basket, in the unit it sells in
   const add = (p: Product) => {
     setDoneTotal(null);
+    setDoneCredit(null);
     setError("");
     const unit: Unit = p.sellByShots ? "shot" : "bottle";
     if ((unit === "shot" ? shotCap(p) : p.currentStock) < 1)
@@ -131,19 +149,33 @@ export default function Sell() {
 
   const complete = async () => {
     setError("");
+    // On loan: the buyer's details are part of the sale
+    if (mode === "loan" && !buyer.firstName.trim()) {
+      setError("Enter the buyer's first name");
+      return;
+    }
+    if (mode === "loan" && buyer.phone.replace(/\D/g, "").length < 7) {
+      setError("Enter a valid phone number for the buyer");
+      return;
+    }
     setLoading(true);
     try {
-      await api("/sales", {
+      const body: Record<string, unknown> = {
+        items: lines.map((l) => ({
+          productId: l.product._id,
+          quantity: l.qty,
+          unit: l.unit,
+        })),
+      };
+      if (mode === "loan") body.buyer = buyer;
+      const r = await api<{ credit?: SaleCredit }>("/sales", {
         method: "POST",
-        body: JSON.stringify({
-          items: lines.map((l) => ({
-            productId: l.product._id,
-            quantity: l.qty,
-            unit: l.unit,
-          })),
-        }),
+        body: JSON.stringify(body),
       });
       setDoneTotal(total);
+      setDoneCredit(r.credit ?? null);
+      if (mode === "loan")
+        setBuyer({ firstName: "", lastName: "", phone: "" });
       setLines([]);
       // Stock changed, so get the fresh numbers
       load();
@@ -189,10 +221,37 @@ export default function Sell() {
           {error}
         </p>
       )}
-      {doneTotal !== null && (
+      {doneTotal !== null && !doneCredit && (
         <p className="rounded-xl bg-emerald-100 p-3 font-medium text-emerald-800">
           Sale saved. Total {mk(doneTotal)}.
         </p>
+      )}
+      {doneCredit && (
+        <div className="space-y-2 rounded-xl bg-emerald-100 p-3">
+          <p className="font-medium text-emerald-800">
+            Goods on loan saved. Total {mk(doneTotal ?? 0)}.
+          </p>
+          {doneCredit.whatsappUrl && (
+            <a
+              href={doneCredit.whatsappUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] font-semibold text-white transition active:scale-95"
+            >
+              <MessageCircle size={20} /> Send quotation on WhatsApp
+            </a>
+          )}
+          {doneCredit.pdfUrl && (
+            <a
+              href={doneCredit.pdfUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="block text-center text-sm font-medium text-emerald-800 underline"
+            >
+              View quotation (PDF)
+            </a>
+          )}
+        </div>
       )}
 
       {/* Very wide screens: items on the left, basket on the right */}
@@ -328,8 +387,71 @@ export default function Sell() {
                   Profit on this sale: {mk(profit)}
                 </p>
               )}
+
+              {/* Cash now, or goods on loan with the buyer's details */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => setMode("cash")}
+                  className={`rounded-xl py-3 text-sm font-semibold transition ${
+                    mode === "cash"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary text-muted-foreground"
+                  }`}
+                >
+                  Cash
+                </button>
+                <button
+                  onClick={() => setMode("loan")}
+                  className={`rounded-xl py-3 text-sm font-semibold transition ${
+                    mode === "loan"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary text-muted-foreground"
+                  }`}
+                >
+                  Pay later
+                </button>
+              </div>
+
+              {mode === "loan" && (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    Goods taken on loan: record who is taking them. A
+                    quotation is made to send on WhatsApp.
+                  </p>
+                  <Field
+                    label="First name"
+                    value={buyer.firstName}
+                    onChange={(e) =>
+                      setBuyer({ ...buyer, firstName: e.target.value })
+                    }
+                    placeholder="e.g. Jane"
+                    autoComplete="off"
+                  />
+                  <Field
+                    label="Last name (optional)"
+                    value={buyer.lastName}
+                    onChange={(e) =>
+                      setBuyer({ ...buyer, lastName: e.target.value })
+                    }
+                    placeholder="e.g. Banda"
+                    autoComplete="off"
+                  />
+                  <Field
+                    label="Phone"
+                    type="tel"
+                    inputMode="tel"
+                    value={buyer.phone}
+                    onChange={(e) =>
+                      setBuyer({ ...buyer, phone: e.target.value })
+                    }
+                    placeholder="e.g. 0991 234 567"
+                    autoComplete="off"
+                  />
+                </div>
+              )}
+
               <BigButton onClick={complete} loading={loading}>
-                Complete sale
+                {mode === "loan" ? "Save as loan" : "Complete sale"}
               </BigButton>
             </div>
           )}

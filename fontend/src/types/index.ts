@@ -305,3 +305,64 @@ export type SavedReport = {
   url: string;
   createdAt: string;
 };
+
+// One loan: goods a buyer took and will pay for later
+export type CreditLoan = {
+  _id: string;
+  date: string;
+  total: number;
+  paid: number;
+  balance: number;
+  status: "unpaid" | "partial" | "paid";
+  items: { name: string; quantity: number; unit: "bottle" | "shot" }[];
+};
+
+// One person who owes money: every open loan of theirs, grouped together
+export type Debtor = {
+  phone: string;
+  firstName: string;
+  lastName: string;
+  totalOwed: number;
+  oldest: string;
+  // Calendar days since their oldest loan was taken
+  daysOwed: number;
+  loanCount: number;
+  loans: CreditLoan[];
+  // Prebuilt WhatsApp link with a polite reminder message
+  reminderUrl: string;
+};
+
+// What POST /sales returns about a loan, so the screen can offer WhatsApp
+export type SaleCredit = {
+  id: string;
+  pdfUrl: string;
+  whatsappUrl: string;
+};
+
+// What POST /credit-sales/payments returns after a payment is saved
+export type PaymentResult = {
+  balance: number;
+  settled: boolean;
+  name: string;
+  receiptUrl: string;
+  invoiceUrl: string;
+  whatsappUrl: string;
+};
+
+// A quotation, receipt or invoice stored on Cloudinary
+export type CreditDocument = {
+  _id: string;
+  kind: "quotation" | "receipt" | "invoice";
+  buyer: { firstName: string; lastName: string; phone: string };
+  amount: number;
+  balance: number;
+  url: string;
+  date: string;
+};
+
+// The shop's contact details, printed at the bottom of every document
+export type ShopDetails = {
+  whatsappNumber: string;
+  address: string;
+  contactPhone: string;
+};

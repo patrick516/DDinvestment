@@ -702,6 +702,234 @@ const run = async () => {
     assert.equal(pur5.data[1].remaining, 6, "the fresh batch holds 6");
     ok("re-adding the same drink revives it with the new opening stock");
 
+    // --- credit sales: goods on loan, payments, documents ---------------
+    const loan = await api("/products", {
+      method: "POST",
+      token,
+      body: {
+        name: "Loan Rum",
+        category: "Spirits",
+        costPrice: 1000,
+        sellingPrice: 2000,
+        quantity: 10,
+      },
+    });
+    assert.equal(loan.status, 201, `loan product: ${JSON.stringify(loan)}`);
+    const rum = loan.data;
+
+    // A loan without a buyer's name or phone is refused before stock moves
+    const noName = await api("/sales", {
+      method: "POST",
+      token: login.token,
+      body: {
+        items: [{ productId: rum._id, quantity: 1 }],
+        buyer: { firstName: "  ", phone: "0991234567" },
+      },
+    });
+    assert.equal(noName.status, 400, "loan without a name refused");
+    const noPhone = await api("/sales", {
+      method: "POST",
+      token: login.token,
+      body: {
+        items: [{ productId: rum._id, quantity: 1 }],
+        buyer: { firstName: "Jane", phone: "12" },
+      },
+    });
+    assert.equal(noPhone.status, 400, "loan without a phone refused");
+    const stockCheck = await api("/products", { token });
+    assert.equal(
+      stockCheck.data.find((p) => p._id === rum._id).currentStock,
+      10,
+      "a refused loan sells nothing",
+    );
+    ok("loan sales validate the buyer before anything leaves the shelf");
+
+    // A cash sale returns no credit block at all
+    const cash = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: rum._id, quantity: 1 }] },
+    });
+    assert.equal(cash.status, 201, "cash sale");
+    assert.equal(cash.credit, null, "cash sales carry no credit");
+
+    // The attendant records a loan: 4 pcs at MK 2,000 = MK 8,000 owed
+    const l1 = await api("/sales", {
+      method: "POST",
+      token: login.token,
+      body: {
+        items: [{ productId: rum._id, quantity: 4 }],
+        buyer: { firstName: "Jane", lastName: "Banda", phone: "0991234567" },
+      },
+    });
+    assert.equal(l1.status, 201, `loan sale: ${JSON.stringify(l1)}`);
+    assert.ok(l1.credit && l1.credit.id, "credit record returned");
+    assert.equal(l1.total, 8000, "loan total is the sale total");
+    const afterLoan = await api("/products", { token });
+    assert.equal(
+      afterLoan.data.find((p) => p._id === rum._id).currentStock,
+      5,
+      "loan goods left the shelf (10 - 1 cash - 4 on loan)",
+    );
+    ok("attendant records a loan: 4 pcs, MK 8,000 owed, stock down");
+
+    // A second loan from the same person under another phone format
+    const l2 = await api("/sales", {
+      method: "POST",
+      token,
+      body: {
+        items: [{ productId: rum._id, quantity: 3 }],
+        buyer: {
+          firstName: "Jane",
+          lastName: "Banda",
+          phone: "+265 991 234 567",
+        },
+      },
+    });
+    assert.equal(l2.status, 201, `second loan: ${JSON.stringify(l2)}`);
+
+    // The debtors list groups both loans under one person
+    const debts = await api("/credit-sales", { token: login.token });
+    assert.equal(debts.status, 200, "attendant can open the debtors list");
+    assert.equal(debts.data.length, 1, "one person owes");
+    const jane = debts.data[0];
+    assert.equal(jane.totalOwed, 14000, "both loans summed");
+    assert.equal(jane.loanCount, 2, "two open loans");
+    assert.equal(jane.phone, "265991234567", "phones normalized for wa.me");
+    assert.ok(
+      String(jane.reminderUrl).startsWith("https://wa.me/265991234567"),
+      "reminder link targets the buyer",
+    );
+    assert.equal(debts.totals.owed, 14000, "totals carry the full sum");
+    ok("debtors list: Jane owes MK 14,000 across 2 loans");
+
+    // Paying more than owed is refused
+    const tooMuch = await api("/credit-sales/payments", {
+      method: "POST",
+      token: login.token,
+      body: { phone: "0991234567", amount: 99999 },
+    });
+    assert.equal(tooMuch.status, 400, "overpayment refused");
+    ok("paying more than they owe is refused");
+
+    // MK 10,000 clears the oldest loan (MK 8,000) and spills MK 2,000
+    // into the second one, leaving MK 4,000
+    const pay1 = await api("/credit-sales/payments", {
+      method: "POST",
+      token: login.token,
+      body: { phone: "0991 234 567", amount: 10000 },
+    });
+    assert.equal(pay1.status, 200, `partial payment: ${JSON.stringify(pay1)}`);
+    assert.equal(pay1.data.balance, 4000, "MK 4,000 still owed");
+    assert.equal(pay1.data.settled, false, "not settled yet");
+    ok("partial payment: MK 10,000 received, MK 4,000 left");
+
+    // The oldest loan is gone from the open list, the newer one remains
+    const mid = await api("/credit-sales", { token });
+    assert.equal(mid.data[0].totalOwed, 4000, "balance after the payment");
+    assert.equal(mid.data[0].loanCount, 1, "the settled loan dropped out");
+    assert.equal(
+      mid.data[0].loans[0].paid,
+      2000,
+      "second loan: 2,000 of the 10,000 payment landed on it",
+    );
+    ok("settled loans leave the debtors list automatically");
+
+    // Zero amounts and unknown numbers are refused
+    const zero = await api("/credit-sales/payments", {
+      method: "POST",
+      token,
+      body: { phone: "0991234567", amount: 0 },
+    });
+    assert.equal(zero.status, 400, "zero payment refused");
+    const unknown = await api("/credit-sales/payments", {
+      method: "POST",
+      token,
+      body: { phone: "0777000111", amount: 100 },
+    });
+    assert.equal(unknown.status, 400, "payment against no debt refused");
+    ok("zero amounts and payments against no debt are refused");
+
+    // The final payment settles the account completely
+    const pay2 = await api("/credit-sales/payments", {
+      method: "POST",
+      token: login.token,
+      body: { phone: "265991234567", amount: 4000 },
+    });
+    assert.equal(pay2.status, 200, `final payment: ${JSON.stringify(pay2)}`);
+    assert.equal(pay2.data.settled, true, "account settled");
+    assert.equal(pay2.data.balance, 0, "nothing left to pay");
+    const afterSettle = await api("/credit-sales", { token });
+    assert.equal(afterSettle.data.length, 0, "nobody owes anymore");
+    assert.equal(afterSettle.totals.owed, 0, "the total is clear");
+    ok("final payment settles the account (invoice: paid in full)");
+
+    // When PDFs could be uploaded, they land in the owner's archive and
+    // attendants are kept out of it
+    if (pay1.receiptUrl || pay2.invoiceUrl) {
+      const docs = await api("/documents", { token });
+      assert.equal(docs.status, 200, "owner opens documents");
+      assert.ok(
+        docs.data.some((d) => d.kind === "receipt"),
+        "receipt archived",
+      );
+      assert.ok(
+        docs.data.some((d) => d.kind === "invoice"),
+        "invoice archived",
+      );
+      assert.ok(
+        docs.data.some((d) => d.kind === "quotation"),
+        "quotation archived",
+      );
+      const docsAtt = await api("/documents", { token: login.token });
+      assert.equal(docsAtt.status, 403, "attendant cannot open documents");
+      ok("quotation, receipts and invoice archived; attendant refused");
+    } else {
+      ok("documents skipped (PDF upload unavailable in this environment)");
+    }
+
+    // --- shop details for document footers ------------------------------
+    const set1 = await api("/settings", {
+      method: "PUT",
+      token,
+      body: {
+        shop: {
+          whatsappNumber: "0888 111 222",
+          address: "Blantyre, Main Market",
+          contactPhone: "0991 000 111",
+        },
+      },
+    });
+    assert.equal(set1.status, 200, `shop settings: ${JSON.stringify(set1)}`);
+    assert.equal(set1.data.shop.whatsappNumber, "0888 111 222");
+    const get1 = await api("/settings", { token: login.token });
+    assert.equal(
+      get1.data.shop.address,
+      "Blantyre, Main Market",
+      "attendant reads shop details",
+    );
+    // The old low-stock setting still saves on its own
+    const set2 = await api("/settings", {
+      method: "PUT",
+      token,
+      body: { lowStockThreshold: 7 },
+    });
+    assert.equal(set2.status, 200, "threshold save");
+    assert.equal(set2.data.lowStockThreshold, 7, "threshold stored");
+    assert.equal(
+      set2.data.shop.whatsappNumber,
+      "0888 111 222",
+      "shop fields survive a threshold-only save",
+    );
+    // Attendants may never change settings
+    const setAtt = await api("/settings", {
+      method: "PUT",
+      token: login.token,
+      body: { shop: { whatsappNumber: "000" } },
+    });
+    assert.equal(setAtt.status, 403, "attendant cannot change settings");
+    ok("shop details save, the old threshold still works, attendant refused");
+
     console.log("\nPhase 1 + 2 smoke test passed.");
   } finally {
     server.kill("SIGTERM");

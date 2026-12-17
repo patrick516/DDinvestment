@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { KeyRound, Plus, Power } from "lucide-react";
 import { api } from "@/lib/api";
-import type { LayoutContext, User } from "@/types";
+import type { LayoutContext, ShopDetails, User } from "@/types";
 import AddUserSheet from "@/components/AddUserSheet";
 import BigButton from "@/components/BigButton";
+import Field from "@/components/Field";
 
 export default function Settings() {
   const { user: me } = useOutletContext<LayoutContext>();
@@ -17,6 +18,16 @@ export default function Settings() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // The shop's contact details, printed at the bottom of every document
+  const [shop, setShop] = useState<ShopDetails>({
+    whatsappNumber: "",
+    address: "",
+    contactPhone: "",
+  });
+  const [shopMsg, setShopMsg] = useState("");
+  const [shopErr, setShopErr] = useState("");
+  const [savingShop, setSavingShop] = useState(false);
+
   const onError = (err: unknown) =>
     setError(err instanceof Error ? err.message : "Something went wrong");
   const load = () =>
@@ -26,7 +37,30 @@ export default function Settings() {
 
   useEffect(() => {
     load();
+    api<{ data: { shop: ShopDetails } }>("/settings")
+      .then((r) => r.data.shop && setShop(r.data.shop))
+      .catch(() => {});
   }, []);
+
+  // Save the contact details used on quotations, receipts and invoices
+  const saveShop = async () => {
+    setShopErr("");
+    setShopMsg("");
+    setSavingShop(true);
+    try {
+      await api("/settings", {
+        method: "PUT",
+        body: JSON.stringify({ shop }),
+      });
+      setShopMsg("Shop details saved. They now appear on new documents.");
+    } catch (err) {
+      setShopErr(
+        err instanceof Error ? err.message : "Something went wrong",
+      );
+    } finally {
+      setSavingShop(false);
+    }
+  };
 
   // Switch a person off or on. A switched-off person cannot log in, even with an old login
   const toggle = async (u: User) => {
@@ -76,7 +110,7 @@ export default function Settings() {
         <div>
           <h1 className="text-2xl font-bold">Settings</h1>
           <p className="text-sm text-muted-foreground">
-            People who can use the app
+            Shop details and people who can use the app
           </p>
         </div>
         <button
@@ -98,6 +132,55 @@ export default function Settings() {
         </p>
       )}
 
+      {/* The contact details printed at the bottom of every buyer document */}
+      <section className="glass space-y-3 p-4">
+        <div>
+          <h2 className="text-lg font-bold">Shop details</h2>
+          <p className="text-sm text-muted-foreground">
+            Shown at the bottom of quotations, receipts and invoices.
+          </p>
+        </div>
+        {shopMsg && (
+          <p className="rounded-xl bg-emerald-100 p-3 text-sm font-medium text-emerald-800">
+            {shopMsg}
+          </p>
+        )}
+        {shopErr && (
+          <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+            {shopErr}
+          </p>
+        )}
+        <Field
+          label="WhatsApp number"
+          type="tel"
+          inputMode="tel"
+          value={shop.whatsappNumber}
+          onChange={(e) =>
+            setShop({ ...shop, whatsappNumber: e.target.value })
+          }
+          placeholder="e.g. 0888 123 456"
+        />
+        <Field
+          label="Location / address"
+          value={shop.address}
+          onChange={(e) => setShop({ ...shop, address: e.target.value })}
+          placeholder="e.g. Blantyre, Main Market"
+        />
+        <Field
+          label="Contact phone"
+          type="tel"
+          inputMode="tel"
+          value={shop.contactPhone}
+          onChange={(e) => setShop({ ...shop, contactPhone: e.target.value })}
+          placeholder="e.g. 0991 234 567"
+        />
+        <BigButton loading={savingShop} onClick={saveShop}>
+          Save shop details
+        </BigButton>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold">People</h2>
       {users?.map((u) => {
         const isMe = u.id === me?.id;
         return (
@@ -165,6 +248,7 @@ export default function Settings() {
           </article>
         );
       })}
+      </section>
 
       {adding && (
         <AddUserSheet
