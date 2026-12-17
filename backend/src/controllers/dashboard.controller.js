@@ -8,6 +8,10 @@ const {
 } = require("../utils/stockValue");
 const { getLowStockThreshold } = require("../utils/settings");
 const {
+  openDebtors,
+  loanTotalsFor,
+} = require("../utils/creditStats");
+const {
   OPEN_HOUR,
   CLOSE_HOUR,
   dayStartFor,
@@ -45,6 +49,8 @@ exports.getDashboard = async (req, res) => {
       products,
       saved,
       lowThreshold,
+      debts,
+      loanToday,
     ] = await Promise.all([
       // Day 0 is today so far, day 1 is yesterday, and so on back 7 days
       Promise.all(
@@ -103,6 +109,9 @@ exports.getDashboard = async (req, res) => {
         "url createdAt revenue profit",
       ),
       getLowStockThreshold(),
+      // Who still owes money, and the loan half of today's sales
+      openDebtors(),
+      loanTotalsFor(start, now),
     ]);
 
     const t = week[0];
@@ -198,6 +207,14 @@ exports.getDashboard = async (req, res) => {
       closeHour: CLOSE_HOUR,
     };
 
+    // The credit book at a glance: money out there, and how many people
+    // it is with. Both roles see this — the Debtors screen shows it too.
+    const loans = {
+      owed: debts.owed,
+      people: debts.people,
+      open: debts.open,
+    };
+
     // Attendants: no costs, no profit, no stock value
     if (!owner) {
       return res.json({
@@ -210,6 +227,7 @@ exports.getDashboard = async (req, res) => {
         },
         best,
         stock: { low: stock.low, out: stock.out, lowList: stock.lowList },
+        loans,
       });
     }
 
@@ -246,11 +264,22 @@ exports.getDashboard = async (req, res) => {
         margin: t.margin,
         pieces: t.recorded,
         sales: batches.length,
+        // Profit with the loans counted, and without them: the cash half
+        // is what already arrived, the loan half is still out there
+        cashRevenue: t.revenue - loanToday.revenue,
+        cashProfit: t.profit - loanToday.profit,
+        loanRevenue: loanToday.revenue,
+        loanProfit: loanToday.profit,
         revenueVsYesterday: pctChange(t.revenue, yesterdaySoFar.revenue),
         yesterdaySoFar: {
           revenue: yesterdaySoFar.revenue,
           profit: yesterdaySoFar.profit,
         },
+      },
+      loans: {
+        ...loans,
+        // What today's loans handed out, and what they earned
+        today: loanToday,
       },
       best,
       // What shots earned today, and whether pouring beat selling whole

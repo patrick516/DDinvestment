@@ -9,6 +9,7 @@ import {
 import { api, apiBlob } from "@/lib/api";
 import { money } from "@/lib/format";
 import type {
+  CreditReport,
   LayoutContext,
   Product,
   PurchaseBatch,
@@ -58,9 +59,13 @@ export default function Reports() {
   const [products, setProducts] = useState<Product[]>([]);
   const [data, setData] = useState<ReportSummary | null>(null);
   // Which list is open under the cards
-  const [tab, setTab] = useState<"sales" | "stock" | "purchases">("sales");
+  const [tab, setTab] = useState<"sales" | "stock" | "purchases" | "debts">(
+    "sales",
+  );
   // The Purchases list loads only when its tab is opened
   const [purchases, setPurchases] = useState<PurchaseBatch[] | null>(null);
+  // The Debts book loads only when its tab is opened
+  const [credit, setCredit] = useState<CreditReport | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"analysis" | "saved">("analysis");
@@ -108,6 +113,16 @@ export default function Reports() {
       .catch(onError);
   }, [tab, period, from, to, productId]);
 
+  // The debtors book, loaded when the Debts tab is opened
+  useEffect(() => {
+    if (tab !== "debts") return;
+    if (period === "custom" && !from) return;
+    setError("");
+    api<CreditReport>(`/reports/credit?${query()}`)
+      .then(setCredit)
+      .catch(onError);
+  }, [tab, period, from, to, productId]);
+
   // Download the PDF: ask for it with the token, then save it on the phone
   const download = async () => {
     setError("");
@@ -120,6 +135,25 @@ export default function Reports() {
       a.download = `DD-Investment-report-${new Date().toLocaleDateString("en-CA")}.pdf`;
       a.click();
       // Free the memory a little later, once the download has started
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Download the debtors report: who owes most, what loans earned
+  const downloadCredit = async () => {
+    setError("");
+    setBusy(true);
+    try {
+      const blob = await apiBlob(`/reports/credit/pdf?${query()}`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `DD-Investment-debtors-${new Date().toLocaleDateString("en-CA")}.pdf`;
+      a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     } catch (err) {
       onError(err);
@@ -368,6 +402,7 @@ export default function Reports() {
                 ["sales", "Sales by item"],
                 ["stock", "Stock by item"],
                 ["purchases", "Purchases"],
+                ["debts", "Debts & loans"],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -383,6 +418,95 @@ export default function Reports() {
           {tab === "stock" && <StockByItem rows={data.stock.data} />}
           {tab === "purchases" && purchases && (
             <PurchasesList rows={purchases} />
+          )}
+          {tab === "debts" && credit && (
+            <div className="space-y-4">
+              {/* The credit book: what is out there, and what came back */}
+              <div className="grid gap-3 sm:grid-cols-3">
+                <StatCard
+                  tone="gold"
+                  label="Owed right now"
+                  value={money(credit.totals.owed)}
+                  sub={`${credit.totals.people} ${
+                    credit.totals.people === 1 ? "person" : "people"
+                  } · ${credit.totals.open} open ${credit.totals.open === 1 ? "loan" : "loans"}`}
+                />
+                <StatCard
+                  label="Loan sales"
+                  value={money(credit.period.revenue)}
+                  sub={`${credit.period.loans} loans in this period`}
+                />
+                <StatCard
+                  tone={credit.period.profit < 0 ? "bad" : "good"}
+                  label="Profit on those loans"
+                  value={money(credit.period.profit)}
+                  sub={`cost ${money(credit.period.cost)}`}
+                />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <StatCard
+                  label="Money received back"
+                  value={money(credit.period.paidInPeriod)}
+                  sub={`${credit.period.payments} payments in this period`}
+                />
+                <StatCard
+                  label="Lent out all time"
+                  value={money(credit.allTime.lent)}
+                  sub={`${credit.allTime.loans} loans · ${credit.allTime.settled} settled`}
+                />
+                <StatCard
+                  label="Paid back all time"
+                  value={money(credit.allTime.paid)}
+                  sub="across every loan"
+                />
+              </div>
+
+              {/* Biggest debt first, with a PDF of the whole report */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold">Who owes most</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Biggest debt first. Open Debtors to record a payment.
+                  </p>
+                </div>
+                <button
+                  onClick={downloadCredit}
+                  disabled={busy}
+                  className="flex h-11 items-center gap-2 rounded-2xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/30 transition active:scale-95 disabled:opacity-60"
+                >
+                  <Download size={18} /> {busy ? "..." : "Download report"}
+                </button>
+              </div>
+              {credit.debtors.length === 0 ? (
+                <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+                  Nobody owes anything. Well done!
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {credit.debtors.map((p, i) => (
+                    <li
+                      key={p.phone}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-white/70 bg-white/70 px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">
+                          {i + 1}.{" "}
+                          {[p.firstName, p.lastName].filter(Boolean).join(" ")}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {p.phone} · {p.loans}{" "}
+                          {p.loans === 1 ? "loan" : "loans"} · paid{" "}
+                          {money(p.paid)}
+                        </p>
+                      </div>
+                      <p className="shrink-0 text-base font-bold text-red-700">
+                        {money(p.owed)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </>
       )}

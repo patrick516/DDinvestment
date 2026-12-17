@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { unitCost } from "@/lib/format";
+import { sendPdfOnWhatsApp } from "@/lib/waShare";
 import type { LayoutContext, Product, SaleCredit } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
@@ -249,14 +250,18 @@ export default function Sell({ loan = false }: { loan?: boolean }) {
             Loan saved. Total {mk(doneTotal ?? 0)} owed.
           </p>
           {doneCredit.whatsappUrl && (
-            <a
-              href={doneCredit.whatsappUrl}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              onClick={() =>
+                sendPdfOnWhatsApp(
+                  doneCredit.pdfUrl,
+                  doneCredit.whatsappUrl,
+                  "quotation.pdf",
+                )
+              }
               className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] font-semibold text-white transition active:scale-95"
             >
               <MessageCircle size={20} /> Send quotation on WhatsApp
-            </a>
+            </button>
           )}
           {doneCredit.pdfUrl && (
             <a

@@ -930,6 +930,69 @@ const run = async () => {
     assert.equal(setAtt.status, 403, "attendant cannot change settings");
     ok("shop details save, the old threshold still works, attendant refused");
 
+    // --- dashboard: profit with the loans and without ------------------
+    // Jane settled her account, so nothing is owed any more, but today's
+    // two loans (MK 14,000, profit MK 7,000) still show in the numbers.
+    const dashC = await api("/dashboard", { token });
+    assert.equal(dashC.status, 200, "owner dashboard");
+    assert.ok(dashC.loans, "dashboard carries the credit book");
+    assert.equal(dashC.loans.owed, 0, "nobody owes after the settlement");
+    assert.equal(dashC.loans.people, 0, "no people owing");
+    assert.equal(dashC.loans.open, 0, "no open loans");
+    assert.equal(dashC.loans.today.revenue, 14000, "today's loan sales");
+    assert.equal(dashC.loans.today.profit, 7000, "today's loan profit");
+    assert.equal(typeof dashC.today.cashProfit, "number", "cash profit today");
+    assert.equal(typeof dashC.today.loanProfit, "number", "loan profit today");
+    // The two halves add up to the headline profit
+    assert.equal(
+      Math.round(dashC.today.cashProfit + dashC.today.loanProfit),
+      Math.round(dashC.today.profit),
+      "cash + loan profit = profit",
+    );
+    // Attendants see who owes what, but never a profit number
+    const dashAtt = await api("/dashboard", { token: login.token });
+    assert.ok(dashAtt.loans, "attendant sees the credit book");
+    assert.equal(dashAtt.loans.owed, 0, "attendant: nothing owed");
+    assert.equal(
+      dashAtt.today.cashProfit,
+      undefined,
+      "no profit numbers for attendants",
+    );
+    ok("dashboard: cash vs loan profit, and who still owes");
+
+    // --- the debtors report --------------------------------------------
+    const cred = await api("/reports/credit?period=day", { token });
+    assert.equal(cred.status, 200, `credit report: ${JSON.stringify(cred)}`);
+    assert.equal(cred.period.loans, 2, "two loans in the period");
+    assert.equal(cred.period.revenue, 14000, "loan sales counted");
+    assert.equal(cred.period.cost, 7000, "cost of the loan goods");
+    assert.equal(cred.period.profit, 7000, "profit on the loans");
+    assert.equal(cred.period.paidInPeriod, 14000, "every payment arrived");
+    assert.equal(cred.totals.owed, 0, "the book is clear");
+    assert.equal(cred.debtors.length, 0, "nobody on the debtors list");
+    assert.equal(cred.allTime.lent, 14000, "all-time lent");
+    assert.equal(cred.allTime.paid, 14000, "all-time paid back");
+    assert.equal(cred.allTime.settled, 2, "both loans settled");
+    // The same as a downloadable PDF, and attendants are kept out
+    const pdfRes = await fetch(BASE + "/reports/credit/pdf?period=day", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(pdfRes.status, 200, "debtors PDF downloads");
+    assert.match(
+      pdfRes.headers.get("content-type") || "",
+      /application\/pdf/,
+      "the download is a PDF",
+    );
+    const pdfBytes = await pdfRes.arrayBuffer();
+    assert.ok(pdfBytes.byteLength > 500, "the PDF has content");
+    const credAtt = await api("/reports/credit?period=day", {
+      token: login.token,
+    });
+    assert.equal(credAtt.status, 403, "attendant cannot open the credit report");
+    ok(
+      "debtors report: loans, payments, PDF download, attendant refused",
+    );
+
     console.log("\nPhase 1 + 2 smoke test passed.");
   } finally {
     server.kill("SIGTERM");

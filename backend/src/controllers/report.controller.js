@@ -2,11 +2,18 @@
 const PDFDocument = require("pdfkit");
 const { buildSummary } = require("../utils/reportData");
 const drawReport = require("../utils/reportPdf");
+const drawCredit = require("../utils/creditReportPdf");
 const Report = require("../models/Report");
 const StockBatch = require("../models/StockBatch");
 const getRange = require("../utils/dateRange");
 const { addDays, dayKey, closingDayStart } = require("../utils/shopTime");
 const { uploadPdf } = require("../utils/cloudPdf");
+const {
+  openDebtors,
+  loanTotalsFor,
+  paymentsFor,
+  bookTotals,
+} = require("../utils/creditStats");
 
 // GET /api/reports/summary?period=month&productId=...
 exports.getSummary = async (req, res) => {
@@ -148,4 +155,59 @@ exports.getPurchases = async (req, res) => {
 exports.listSaved = async (req, res) => {
   const reports = await Report.find().sort({ day: -1 }).limit(100);
   res.json({ success: true, data: reports });
+};
+
+// Everything the Debts tab and its PDF need for one period: what loans
+// handed out and earned, what came back as payments, and who still owes
+// (the debtors list is all-time and sorted biggest debt first).
+const buildCredit = async (query) => {
+  const { from, to } = getRange(query);
+  const [period, incoming, book, open] = await Promise.all([
+    loanTotalsFor(from, to),
+    paymentsFor(from, to),
+    bookTotals(),
+    openDebtors(),
+  ]);
+  return {
+    from,
+    to,
+    period: {
+      ...period,
+      paidInPeriod: incoming.paid,
+      payments: incoming.count,
+    },
+    totals: { owed: open.owed, people: open.people, open: open.open },
+    allTime: book,
+    debtors: open.debtors,
+  };
+};
+
+// GET /api/reports/credit?period=month&from=&to=: the debtors book
+exports.getCredit = async (req, res) => {
+  try {
+    const data = await buildCredit(req.query);
+    res.json({ success: true, ...data });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+// GET /api/reports/credit/pdf?period=month: the same as a printable PDF
+exports.getCreditPdf = async (req, res) => {
+  try {
+    const data = await buildCredit(req.query);
+
+    const doc = new PDFDocument({ size: "A4", margin: 40 });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      'inline; filename="dd-investment-debtors-report.pdf"',
+    );
+
+    doc.pipe(res);
+    drawCredit(doc, data);
+    doc.end();
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
 };

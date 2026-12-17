@@ -264,8 +264,27 @@ export type Dashboard = {
     profit?: number;
     missingCost?: number;
     margin?: number;
+    // Profit with the loans counted and without them (owners only)
+    cashRevenue?: number;
+    cashProfit?: number;
+    loanRevenue?: number;
+    loanProfit?: number;
     revenueVsYesterday?: number | null;
     yesterdaySoFar?: { revenue: number; profit: number };
+  };
+  // Who still owes money and how much (both roles)
+  loans?: {
+    owed: number;
+    people: number;
+    open: number;
+    // Owners only: what today's loans handed out and earned
+    today?: {
+      loans: number;
+      revenue: number;
+      cost: number;
+      profit: number;
+      pieces: number;
+    };
   };
   best: DashBest[];
   // Owners only: which drinks earned most from shots today
@@ -365,4 +384,33 @@ export type ShopDetails = {
   whatsappNumber: string;
   address: string;
   contactPhone: string;
+};
+
+// What GET /reports/credit sends: the debtors book for the Debts tab
+export type CreditReport = {
+  from: string;
+  to: string;
+  // Everyone who still owes, biggest debt first
+  totals: { owed: number; people: number; open: number };
+  // The whole credit book at this moment
+  allTime: { lent: number; paid: number; loans: number; settled: number };
+  // What loans handed out and earned in the chosen period
+  period: {
+    loans: number;
+    revenue: number;
+    cost: number;
+    profit: number;
+    pieces: number;
+    paidInPeriod: number;
+    payments: number;
+  };
+  debtors: {
+    phone: string;
+    firstName: string;
+    lastName: string;
+    owed: number;
+    paid: number;
+    loans: number;
+    oldest: string;
+  }[];
 };

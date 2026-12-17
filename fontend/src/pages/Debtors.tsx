@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { money } from "@/lib/format";
+import { sendPdfOnWhatsApp } from "@/lib/waShare";
 import type { Debtor, PaymentResult } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
@@ -162,14 +163,18 @@ export default function Debtors() {
                           : `Payment saved. ${money(res.balance)} still owing.`}
                       </p>
                       {res.whatsappUrl && (
-                        <a
-                          href={res.whatsappUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          onClick={() =>
+                            sendPdfOnWhatsApp(
+                              res.invoiceUrl || res.receiptUrl,
+                              res.whatsappUrl,
+                              res.settled ? "invoice.pdf" : "receipt.pdf",
+                            )
+                          }
                           className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] font-semibold text-white transition active:scale-95"
                         >
                           <MessageCircle size={20} /> Send on WhatsApp
-                        </a>
+                        </button>
                       )}
                       {res.invoiceUrl && (
                         <a
