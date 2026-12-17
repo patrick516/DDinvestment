@@ -801,6 +801,12 @@ const run = async () => {
       "reminder link targets the buyer",
     );
     assert.equal(debts.totals.owed, 14000, "totals carry the full sum");
+    // The Sell screen's name chips: everyone who ever had a tab
+    const knownJane = (debts.known || []).find(
+      (k) => k.phone === "265991234567",
+    );
+    assert.ok(knownJane, "the chips list Jane");
+    assert.equal(knownJane.owed, 14000, "the chip shows what she owes");
     ok("debtors list: Jane owes MK 14,000 across 2 loans");
 
     // Paying more than owed is refused
@@ -862,6 +868,12 @@ const run = async () => {
     const afterSettle = await api("/credit-sales", { token });
     assert.equal(afterSettle.data.length, 0, "nobody owes anymore");
     assert.equal(afterSettle.totals.owed, 0, "the total is clear");
+    // Settled people stay on the chips, with nothing owed any more
+    const knownSettled = (afterSettle.known || []).find(
+      (k) => k.phone === "265991234567",
+    );
+    assert.ok(knownSettled, "Jane is still one tap away on the chips");
+    assert.equal(knownSettled.owed, 0, "her chip shows nothing owed");
     ok("final payment settles the account (invoice: paid in full)");
 
     // When PDFs could be uploaded, they land in the owner's archive and

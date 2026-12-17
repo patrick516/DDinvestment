@@ -64,9 +64,34 @@ exports.list = async (req, res) => {
         reminderUrl: waLink(p.phone, reminderMessage(p, p.totalOwed)),
       }))
       .sort((a, b) => new Date(a.oldest) - new Date(b.oldest));
+
+    // Everyone who ever had a tab, most recent first: the name chips on
+    // the Sell screen, so a settled regular is still one tap away
+    const recent = await CreditSale.aggregate([
+      { $sort: { date: -1 } },
+      {
+        $group: {
+          _id: "$buyer.phone",
+          firstName: { $first: "$buyer.firstName" },
+          lastName: { $first: "$buyer.lastName" },
+          lastDate: { $first: "$date" },
+        },
+      },
+      { $sort: { lastDate: -1 } },
+      { $limit: 20 },
+    ]);
+    const owedByPhone = new Map(people.map((p) => [p.phone, p.totalOwed]));
+    const known = recent.map((r) => ({
+      phone: r._id,
+      firstName: r.firstName,
+      lastName: r.lastName || "",
+      owed: owedByPhone.get(r._id) || 0,
+    }));
+
     res.json({
       success: true,
       data: people,
+      known,
       totals: {
         owed: people.reduce((sum, p) => sum + p.totalOwed, 0),
         people: people.length,

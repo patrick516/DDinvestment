@@ -353,6 +353,15 @@ export type Debtor = {
   reminderUrl: string;
 };
 
+// Anyone who ever had a tab, most recent first: the name chips on Sell.
+// owed is what they still owe right now (0 once settled)
+export type KnownPerson = {
+  phone: string;
+  firstName: string;
+  lastName: string;
+  owed: number;
+};
+
 // What POST /sales returns about a loan, so the screen can offer WhatsApp
 export type SaleCredit = {
   id: string;

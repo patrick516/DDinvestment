@@ -37,7 +37,15 @@ const whoOf = (row: RecordedSale) =>
 // Everything recorded today, newest first. The shopkeeper opens this
 // when a person leaves and takes the final payment against the total
 // that was written down earlier: the system works out the balance.
-export default function TodaySales({ refreshKey = 0 }: { refreshKey?: number }) {
+// onSettled reports the phone whose account just cleared, so Sell can
+// return to the cash default.
+export default function TodaySales({
+  refreshKey = 0,
+  onSettled,
+}: {
+  refreshKey?: number;
+  onSettled?: (phone: string) => void;
+}) {
   const [rows, setRows] = useState<RecordedSale[] | null>(null);
   const [error, setError] = useState("");
   // Whose payment form is open, and the amount typed into it
@@ -82,6 +90,7 @@ export default function TodaySales({ refreshKey = 0 }: { refreshKey?: number }) 
       );
       setAmount("");
       setPayFor(null);
+      if (r.data.settled) onSettled?.(row.buyer.phone);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");

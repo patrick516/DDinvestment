@@ -5,17 +5,20 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
+  Banknote,
   ChevronDown,
   Minus,
   Plus,
   ShoppingCart,
   Trash2,
-  MessageCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { unitCost } from "@/lib/format";
-import { sendPdfOnWhatsApp } from "@/lib/waShare";
-import type { Debtor, LayoutContext, Product, SaleCredit } from "@/types";
+import type {
+  KnownPerson,
+  LayoutContext,
+  Product,
+} from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 import ProductSelect from "@/components/ProductSelect";
@@ -47,10 +50,18 @@ const lineCost = (l: Line) =>
 const capOf = (l: Line) =>
   l.unit === "shot" ? shotCap(l.product) : l.product.currentStock;
 
-// One screen for every sale. The "Paid now" field under the total
-// decides what happens: left at the total it is a plain cash sale,
-// lowered below it (or set to 0) the rest becomes a debt the person
-// can settle later from the "Recorded today" list on this same page.
+// The last 9 digits of a phone, so "0991..." matches "265991..."
+const last9 = (s: string) => s.replace(/\D/g, "").slice(-9);
+
+const emptyBuyer = { firstName: "", lastName: "", phone: "" };
+const nameOf = (b: { firstName: string; lastName: string }) =>
+  [b.firstName, b.lastName].filter(Boolean).join(" ");
+
+// One screen for every sale. Recording is only writing down what was
+// taken and to whom — no money questions here. Cash is the default for
+// walk-ins; tap a drinker's name and it stays selected for their next
+// round. Money is entered whenever it actually comes, from the list
+// below or the Owed page: whatever is not paid stays a debt.
 export default function Sell() {
   const { user } = useOutletContext<LayoutContext>();
   const [params, setParams] = useSearchParams();
@@ -58,26 +69,18 @@ export default function Sell() {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState("");
-  // The total of the sale that was just completed
+  // The last recorded sale: its total, and who it was recorded for
+  // (null = a cash sale)
   const [doneTotal, setDoneTotal] = useState<number | null>(null);
-  // How much of it was handed over at once (0 = fully on loan)
-  const [donePaid, setDonePaid] = useState(0);
-  // The quotation link to send on WhatsApp when something is still owed
-  const [doneCredit, setDoneCredit] = useState<SaleCredit | null>(null);
-  // "Paid now": null = untouched = the full total. Once edited the
-  // value is pinned, so adding another item keeps what they handed over.
-  const [paidStr, setPaidStr] = useState<string | null>(null);
-  // Who is taking the rest — shown only when money is short of the total
-  const [buyer, setBuyer] = useState({
-    firstName: "",
-    lastName: "",
-    phone: "",
-  });
-  // People who already owe something: one tap fills their details, so
-  // the usual "pay later" ending takes two taps instead of typing
-  const [known, setKnown] = useState<
-    { firstName: string; lastName: string; phone: string }[] | null
-  >(null);
+  const [doneName, setDoneName] = useState<string | null>(null);
+  // "Recording for": cash (the default) or one person's tab
+  const [who, setWho] = useState<"cash" | "person">("cash");
+  // The selected person's details; filled by a chip or typed by hand
+  const [buyer, setBuyer] = useState({ ...emptyBuyer });
+  // True while the "New person" fields are open under the chips
+  const [addingNew, setAddingNew] = useState(false);
+  // Everyone who ever had a tab: one tap selects them again
+  const [known, setKnown] = useState<KnownPerson[] | null>(null);
   const [loading, setLoading] = useState(false);
   // Bumped after every sale so the list below shows it straight away
   const [saleKey, setSaleKey] = useState(0);
@@ -91,14 +94,45 @@ export default function Sell() {
         setError(err instanceof Error ? err.message : "Something went wrong"),
       );
 
+  // The name chips: everyone who ever had a tab, most recent first
+  const loadKnown = () =>
+    api<{ known: KnownPerson[] }>("/credit-sales")
+      .then((r) => setKnown(r.known ?? []))
+      .catch(() => setKnown((k) => k ?? []));
+
   useEffect(() => {
     load();
+    loadKnown();
   }, []);
+
+  // Pick who this sale is recorded for
+  const pickCash = () => {
+    setWho("cash");
+    setBuyer({ ...emptyBuyer });
+    setAddingNew(false);
+    setError("");
+  };
+  const pickPerson = (k: KnownPerson) => {
+    setWho("person");
+    setAddingNew(false);
+    setBuyer({
+      firstName: k.firstName,
+      lastName: k.lastName,
+      phone: k.phone,
+    });
+    setError("");
+  };
+  const pickNew = () => {
+    setWho("person");
+    setAddingNew(true);
+    setBuyer({ ...emptyBuyer });
+    setError("");
+  };
 
   // Add one piece of an item to the basket, in the unit it sells in
   const add = (p: Product) => {
     setDoneTotal(null);
-    setDoneCredit(null);
+    setDoneName(null);
     setError("");
     const unit: Unit = p.sellByShots ? "shot" : "bottle";
     if ((unit === "shot" ? shotCap(p) : p.currentStock) < 1)
@@ -163,42 +197,24 @@ export default function Sell() {
     (s, l) => s + l.qty * (linePrice(l) - lineCost(l)),
     0,
   );
-  // What they actually hand over right now. An untouched field means
-  // the full total arrived; anything lower leaves a balance behind.
-  const paid = paidStr === null ? total : Math.max(0, Number(paidStr) || 0);
-  const owed = total - paid;
-  const short = paid < total;
-
-  // The moment money falls short of the total, have the regulars ready
-  useEffect(() => {
-    if (!short || known) return;
-    api<{ data: Debtor[] }>("/credit-sales")
-      .then((r) =>
-        setKnown(
-          r.data.slice(0, 8).map((d) => ({
-            firstName: d.firstName,
-            lastName: d.lastName,
-            phone: d.phone,
-          })),
-        ),
-      )
-      .catch(() => setKnown([]));
-  }, [short, known]);
 
   const complete = async () => {
     setError("");
-    // Money short of the total leaves a balance: the buyer must be known
-    if (short && !buyer.firstName.trim()) {
+    // A person's tab needs their details: payments and WhatsApp find
+    // them by name and phone
+    if (who === "person" && !buyer.firstName.trim()) {
       setError("Enter the buyer's first name");
       return;
     }
-    if (short && buyer.phone.replace(/\D/g, "").length < 7) {
+    if (who === "person" && last9(buyer.phone).length < 7) {
       setError("Enter a valid phone number for the buyer");
       return;
     }
     setLoading(true);
     try {
-      const r = await api<{ credit?: SaleCredit }>("/sales", {
+      // Writing it down only: no money is asked for here. A person's
+      // sale lands as an open debt by itself; cash is simply paid.
+      await api("/sales", {
         method: "POST",
         body: JSON.stringify({
           items: lines.map((l) => ({
@@ -206,19 +222,20 @@ export default function Sell() {
             quantity: l.qty,
             unit: l.unit,
           })),
-          received: paid,
-          // Only a balance needs the buyer's details
-          ...(short ? { buyer } : {}),
+          ...(who === "person" ? { buyer } : {}),
         }),
       });
-      setDoneCredit(r.credit ?? null);
-      setDonePaid(paid);
-      setBuyer({ firstName: "", lastName: "", phone: "" });
-      setPaidStr(null);
       setDoneTotal(total);
+      setDoneName(who === "person" ? nameOf(buyer) : null);
       setLines([]);
+      // The person stays selected for their next round; a fresh name
+      // joins the chips straight away
+      if (who === "person") {
+        setAddingNew(false);
+        loadKnown();
+      }
       setSaleKey((k) => k + 1);
-      // Back to the top: the confirmation and its send buttons wait there
+      // Back to the top: the confirmation waits there
       window.scrollTo({ top: 0, behavior: "smooth" });
       // Stock changed, so get the fresh numbers
       load();
@@ -229,16 +246,107 @@ export default function Sell() {
     }
   };
 
+  // The selected person's tab is fully settled: back to the cash default
+  const onSettled = (phone: string) => {
+    if (who === "person" && last9(buyer.phone) === last9(phone)) pickCash();
+  };
+
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold">Sell</h1>
         <p className="text-sm text-muted-foreground">
-          Tap an item to add it. They paid everything? Tap Complete sale.
-          Paying later or less? Tap Pay later — the rest is written down
-          as owed and settled from the list below.
+          Tap what they take, then Record. Walk-ins record as cash. For
+          drinkers tap their name up top first — money is entered whenever
+          it comes, from the list below or Owed.
         </p>
       </div>
+
+      {/* Who this sale is written down for. Cash is the default; a
+          drinker's name stays selected for their whole session */}
+      <div className="glass space-y-2 p-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Recording for
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={pickCash}
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold transition active:scale-95 ${
+              who === "cash"
+                ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
+                : "bg-secondary text-secondary-foreground"
+            }`}
+          >
+            <Banknote size={15} /> Cash sale
+          </button>
+          {known?.map((k) => {
+            const active =
+              who === "person" &&
+              !addingNew &&
+              last9(buyer.phone) === last9(k.phone);
+            return (
+              <button
+                key={k.phone}
+                type="button"
+                onClick={() => pickPerson(k)}
+                className={`rounded-full px-3 py-1.5 text-sm font-semibold transition active:scale-95 ${
+                  active
+                    ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
+                    : "bg-secondary text-secondary-foreground"
+                }`}
+              >
+                {nameOf(k)}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={pickNew}
+            className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-semibold transition active:scale-95 ${
+              who === "person" && addingNew
+                ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
+                : "bg-secondary text-secondary-foreground"
+            }`}
+          >
+            <Plus size={15} /> New
+          </button>
+        </div>
+      </div>
+
+      {/* Typing a person in for the first time */}
+      {who === "person" && addingNew && (
+        <div className="glass space-y-2 p-4">
+          <p className="text-sm font-semibold">New person</p>
+          <Field
+            label="First name"
+            value={buyer.firstName}
+            onChange={(e) =>
+              setBuyer({ ...buyer, firstName: e.target.value })
+            }
+            placeholder="e.g. Jane"
+            autoComplete="off"
+          />
+          <Field
+            label="Last name (optional)"
+            value={buyer.lastName}
+            onChange={(e) =>
+              setBuyer({ ...buyer, lastName: e.target.value })
+            }
+            placeholder="e.g. Banda"
+            autoComplete="off"
+          />
+          <Field
+            label="Phone"
+            type="tel"
+            inputMode="tel"
+            value={buyer.phone}
+            onChange={(e) => setBuyer({ ...buyer, phone: e.target.value })}
+            placeholder="e.g. 0991 234 567"
+            autoComplete="off"
+          />
+        </div>
+      )}
 
       {/* Phone only: a strip that stays at the top and jumps to the basket */}
       {lines.length > 0 && (
@@ -265,43 +373,12 @@ export default function Sell() {
           {error}
         </p>
       )}
-      {doneTotal !== null && !doneCredit && (
+      {doneTotal !== null && (
         <p className="rounded-xl bg-emerald-100 p-3 font-medium text-emerald-800">
-          Sale saved. Total {mk(doneTotal)}.
+          {doneName
+            ? `Recorded for ${doneName} · ${mk(doneTotal)}`
+            : `Recorded · ${mk(doneTotal)} cash`}
         </p>
-      )}
-      {doneCredit && (
-        <div className="space-y-2 rounded-xl bg-emerald-100 p-3">
-          <p className="font-medium text-emerald-800">
-            {donePaid > 0
-              ? `Sale saved. Received ${mk(donePaid)} · ${mk((doneTotal ?? 0) - donePaid)} still owed.`
-              : `Sale saved on loan. ${mk(doneTotal ?? 0)} owed.`}
-          </p>
-          {doneCredit.whatsappUrl && (
-            <button
-              onClick={() =>
-                sendPdfOnWhatsApp(
-                  doneCredit.pdfUrl,
-                  doneCredit.whatsappUrl,
-                  "quotation.pdf",
-                )
-              }
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] font-semibold text-white transition active:scale-95"
-            >
-              <MessageCircle size={20} /> Send quotation on WhatsApp
-            </button>
-          )}
-          {doneCredit.pdfUrl && (
-            <a
-              href={doneCredit.pdfUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="block text-center text-sm font-medium text-emerald-800 underline"
-            >
-              View quotation (PDF)
-            </a>
-          )}
-        </div>
       )}
 
       {/* Very wide screens: items on the left, basket on the right */}
@@ -425,47 +502,12 @@ export default function Sell() {
             );
           })}
 
-          {/* Total, what they hand over, and the button */}
+          {/* Total and the Record button */}
           {lines.length > 0 && (
             <div className="glass space-y-3 p-4">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Total</span>
                 <span className="text-2xl font-bold">{mk(total)}</span>
-              </div>
-
-              {/* What they actually hand over right now. Left at the
-                  total it is a plain cash sale; lowered below it the
-                  rest is written down as owed against the buyer */}
-              <div className="space-y-2">
-                <Field
-                  label="Paid now (MK)"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={paidStr ?? total}
-                  onChange={(e) => setPaidStr(e.target.value)}
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPaidStr(String(total))}
-                    className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-secondary-foreground transition active:scale-95"
-                  >
-                    Full {mk(total)}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaidStr("0")}
-                    className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-secondary-foreground transition active:scale-95"
-                  >
-                    Pay later
-                  </button>
-                </div>
-                {short && (
-                  <p className="text-sm font-semibold text-red-700">
-                    {mk(owed)} still owed
-                  </p>
-                )}
               </div>
 
               {user?.role === "owner" && (
@@ -474,79 +516,12 @@ export default function Sell() {
                 </p>
               )}
 
-              {/* Money short of the total: who is taking the rest?
-                  One tap on a regular fills everything in */}
-              {short && (
-                <div className="space-y-2">
-                  <p className="text-xs text-muted-foreground">
-                    Who is taking the rest? A quotation is made to send on
-                    WhatsApp.
-                  </p>
-                  {known && known.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {known.map((k) => {
-                        const active =
-                          buyer.phone.replace(/\D/g, "").slice(-9) ===
-                          k.phone.replace(/\D/g, "").slice(-9);
-                        return (
-                          <button
-                            key={k.phone}
-                            type="button"
-                            onClick={() =>
-                              setBuyer({
-                                firstName: k.firstName,
-                                lastName: k.lastName,
-                                phone: k.phone,
-                              })
-                            }
-                            className={`rounded-full px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                              active
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-secondary text-secondary-foreground"
-                            }`}
-                          >
-                            {[k.firstName, k.lastName]
-                              .filter(Boolean)
-                              .join(" ")}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <Field
-                    label="First name"
-                    value={buyer.firstName}
-                    onChange={(e) =>
-                      setBuyer({ ...buyer, firstName: e.target.value })
-                    }
-                    placeholder="e.g. Jane"
-                    autoComplete="off"
-                  />
-                  <Field
-                    label="Last name (optional)"
-                    value={buyer.lastName}
-                    onChange={(e) =>
-                      setBuyer({ ...buyer, lastName: e.target.value })
-                    }
-                    placeholder="e.g. Banda"
-                    autoComplete="off"
-                  />
-                  <Field
-                    label="Phone"
-                    type="tel"
-                    inputMode="tel"
-                    value={buyer.phone}
-                    onChange={(e) =>
-                      setBuyer({ ...buyer, phone: e.target.value })
-                    }
-                    placeholder="e.g. 0991 234 567"
-                    autoComplete="off"
-                  />
-                </div>
-              )}
-
+              {/* Writing it down: no money is asked for here. Whatever
+                  is not paid later stays on that person's debt */}
               <BigButton onClick={complete} loading={loading}>
-                {short ? `Save · ${mk(owed)} still owed` : "Complete sale"}
+                {who === "person"
+                  ? `Record for ${nameOf(buyer) || "new person"} · ${mk(total)}`
+                  : `Record sale · ${mk(total)}`}
               </BigButton>
             </div>
           )}
@@ -554,7 +529,7 @@ export default function Sell() {
       </div>
 
       {/* Everything recorded today: settle a person when they leave */}
-      <TodaySales refreshKey={saleKey} />
+      <TodaySales refreshKey={saleKey} onSettled={onSettled} />
     </div>
   );
 }
