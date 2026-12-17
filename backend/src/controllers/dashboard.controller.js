@@ -1,4 +1,5 @@
 const Sale = require("../models/Sale");
+const CreditSale = require("../models/CreditSale");
 const Product = require("../models/Product");
 const Report = require("../models/Report");
 const { collect, sumUp } = require("../utils/reportData");
@@ -261,6 +262,29 @@ exports.getDashboard = async (req, res) => {
           : "Removed item",
         qty: s.quantity,
       });
+    }
+
+    // What arrived on each of those checkouts and what is still out, so
+    // Recent sales tells the same story as Recorded today: cash, part
+    // paid, still owing, settled or crossed out
+    const recentIds = [...checkouts.keys()];
+    const recentCredits = recentIds.length
+      ? await CreditSale.find({ batch: { $in: recentIds } })
+      : [];
+    const creditByBatch = new Map(
+      recentCredits.map((c) => [String(c.batch), c]),
+    );
+    for (const [id, c] of checkouts) {
+      const credit = creditByBatch.get(id);
+      c.status = credit ? credit.status : "cash";
+      c.balance = credit ? credit.balance : 0;
+      c.buyer = credit
+        ? {
+            firstName: credit.buyer.firstName,
+            lastName: credit.buyer.lastName || "",
+            phone: credit.buyer.phone,
+          }
+        : null;
     }
 
     res.json({

@@ -1090,6 +1090,20 @@ const run = async () => {
       Math.round(dashC.today.profit),
       "cash + loan profit = profit",
     );
+    // Recent sales on the dashboard tell the same story as Recorded
+    // today: Patrick's crossed-out checkout, and a cash one paid
+    const patRecent = (dashC.recent || []).find(
+      (r) => r.buyer && r.buyer.phone === "265777123456",
+    );
+    assert.ok(patRecent, "the dashboard shows Patrick's checkout");
+    assert.equal(
+      patRecent.status,
+      "waived",
+      "crossed out shows on the dashboard",
+    );
+    assert.equal(patRecent.balance, 0, "nothing left on it");
+    const cashRecent = (dashC.recent || []).find((r) => r.status === "cash");
+    assert.ok(cashRecent, "cash checkouts show as paid on the dashboard");
     // Attendants see who owes what, but never a profit number
     const dashAtt = await api("/dashboard", { token: login.token });
     assert.ok(dashAtt.loans, "attendant sees the credit book");

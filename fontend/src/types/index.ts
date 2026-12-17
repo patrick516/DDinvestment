@@ -296,6 +296,10 @@ export type Dashboard = {
     by: string;
     total: number;
     items: { name: string; qty: number }[];
+    // How the checkout stands now: cash, paid, partial, unpaid or waived
+    status: "cash" | "paid" | "partial" | "unpaid" | "waived";
+    balance: number;
+    buyer: { firstName: string; lastName: string; phone: string } | null;
   }[];
   week?: { day: string; revenue: number; profit: number }[];
   stock: {

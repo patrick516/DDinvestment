@@ -13,7 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { unitCost } from "@/lib/format";
+import { prettyPhone, unitCost } from "@/lib/format";
 import type {
   KnownPerson,
   LayoutContext,
@@ -52,13 +52,6 @@ const capOf = (l: Line) =>
 
 // The last 9 digits of a phone, so "0991..." matches "265991..."
 const last9 = (s: string) => s.replace(/\D/g, "").slice(-9);
-
-// "265991234567" shown as "0991 234 567" — the number is the identity
-const pretty = (raw: string) => {
-  const d = raw.replace(/\D/g, "");
-  const local = d.startsWith("265") ? "0" + d.slice(3) : d;
-  return local.replace(/^(\d{4})(\d{3})(\d{3})$/, "$1 $2 $3");
-};
 
 const emptyBuyer = { name: "", phone: "" };
 // A chip's person: their name only when one happens to be known
@@ -230,7 +223,7 @@ export default function Sell() {
       });
       setDoneTotal(total);
       setDoneName(
-        who === "person" ? buyer.name.trim() || pretty(buyer.phone) : null,
+        who === "person" ? buyer.name.trim() || prettyPhone(buyer.phone) : null,
       );
       setLines([]);
       // The person stays selected for their next round; a fresh number
@@ -303,7 +296,7 @@ export default function Sell() {
                     : "bg-secondary text-secondary-foreground"
                 }`}
               >
-                {pretty(k.phone)}
+                {prettyPhone(k.phone)}
                 {label && (
                   <span className="font-normal opacity-70"> · {label}</span>
                 )}
@@ -521,7 +514,7 @@ export default function Sell() {
                   is not paid later stays on that person's debt */}
               <BigButton onClick={complete} loading={loading}>
                 {who === "person"
-                  ? `Record for ${buyer.name.trim() || (buyer.phone ? pretty(buyer.phone) : "new number")} · ${mk(total)}`
+                  ? `Record for ${buyer.name.trim() || (buyer.phone ? prettyPhone(buyer.phone) : "new number")} · ${mk(total)}`
                   : `Record sale · ${mk(total)}`}
               </BigButton>
             </div>
