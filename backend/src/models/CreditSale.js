@@ -3,10 +3,12 @@ const mongoose = require("mongoose");
 
 const creditSaleSchema = new mongoose.Schema(
   {
-    // Who took the goods. Phone is stored normalized: digits only, with
-    // Malawi's country code in front (265...), so wa.me links always work.
+    // Who took the goods. The phone is the identity: required, stored
+    // normalized (digits only, Malawi's country code in front, 265...),
+    // so wa.me links always work. The name is optional decoration —
+    // never ask for it on every walk-in.
     buyer: {
-      firstName: { type: String, required: true, trim: true },
+      firstName: { type: String, trim: true, default: "" },
       lastName: { type: String, trim: true, default: "" },
       phone: { type: String, required: true, trim: true },
     },

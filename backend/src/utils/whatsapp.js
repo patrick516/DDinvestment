@@ -20,7 +20,9 @@ exports.isPhone = (raw) => exports.normalizePhone(raw).length >= 7;
 exports.waLink = (phone, text) =>
   `https://wa.me/${exports.normalizePhone(phone)}?text=${encodeURIComponent(text)}`;
 
-const name = (b) => [b.firstName, b.lastName].filter(Boolean).join(" ");
+// The buyer's name when one was written down, otherwise the phone —
+// numbers are the identity, names are optional decoration.
+const name = (b) => [b.firstName, b.lastName].filter(Boolean).join(" ") || b.phone || "there";
 
 // "2 × Skol 500ml, 1 × Castel" — what the loan or receipt covers
 exports.itemsLine = (items) =>

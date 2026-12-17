@@ -9,7 +9,9 @@ const {
 } = require("../utils/whatsapp");
 const { issueDocument } = require("../utils/issue");
 
-const nameOf = (b) => [b.firstName, b.lastName].filter(Boolean).join(" ");
+// The buyer's name when one exists, otherwise their phone — the number
+// is the identity, names are optional
+const nameOf = (b) => [b.firstName, b.lastName].filter(Boolean).join(" ") || b.phone;
 
 // How many calendar days since the oldest loan was taken
 const daysSince = (date) => {

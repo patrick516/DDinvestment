@@ -127,3 +127,11 @@ test("quotationMessage with nothing paid just asks to pay later", () => {
   assert.ok(!msg.includes("Paid so far"), "no payment, no payment line");
   assert.match(msg, /Please pay when you can/);
 });
+
+test("quotationMessage greets by phone when no name was written down", () => {
+  const msg = quotationMessage(
+    quote({ buyer: { firstName: "", lastName: "", phone: "265777123456" } }),
+  );
+  assert.match(msg, /Hello 265777123456,/);
+  assert.ok(!msg.includes("Hello ,"), "never an empty greeting");
+});

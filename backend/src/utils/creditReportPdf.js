@@ -219,7 +219,7 @@ module.exports = function drawCreditReport(doc, data) {
           { title: "Since", x: 490, w: 65, align: "right" },
         ],
         debtors.map((d, i) => [
-          `${i + 1}. ${[d.firstName, d.lastName].filter(Boolean).join(" ")}`,
+          `${i + 1}. ${[d.firstName, d.lastName].filter(Boolean).join(" ") || "—"}`,
           d.phone,
           String(d.loans),
           money(d.paid),

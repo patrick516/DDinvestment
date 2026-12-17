@@ -21,7 +21,9 @@ const ago = (days: number) =>
 const fmtDay = (d: string) =>
   new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-const fullName = (p: Debtor) =>
+// The name only when one was written down — otherwise the number is
+// shown as the person's identity
+const personLabel = (p: Debtor) =>
   [p.firstName, p.lastName].filter(Boolean).join(" ");
 
 export default function Debtors() {
@@ -163,7 +165,7 @@ export default function Debtors() {
               const paying = payFor === p.phone;
               const expanded = openFor === p.phone;
               const res = result?.phone === p.phone ? result : null;
-              const name = fullName(p);
+              const label = personLabel(p);
               return (
                 <article key={p.phone} className="glass space-y-3 p-4">
                   <div className="flex items-start gap-3">
@@ -171,9 +173,10 @@ export default function Debtors() {
                       <UserRound size={20} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{name}</p>
+                      <p className="truncate font-semibold">{label || p.phone}</p>
                       <p className="text-sm text-muted-foreground">
-                        {p.phone} · {p.loanCount}{" "}
+                        {label && <>{p.phone} · </>}
+                        {p.loanCount}{" "}
                         {p.loanCount === 1 ? "loan" : "loans"} · taken{" "}
                         {ago(p.daysOwed)}
                       </p>

@@ -89,7 +89,8 @@ exports.createSale = async (req, res) => {
       });
   }
 
-  // Optional: goods taken on loan. The buyer block is validated before
+  // Optional: goods taken on loan. The phone is the buyer's identity —
+  // it is required; the name is a nice-to-have. Validated before
   // anything leaves the shelf, so a bad phone never half-sells.
   const buyerRaw = req.body.buyer;
   let buyer = null;
@@ -97,10 +98,6 @@ exports.createSale = async (req, res) => {
     const firstName = String(buyerRaw.firstName || "").trim();
     const lastName = String(buyerRaw.lastName || "").trim();
     const phone = normalizePhone(buyerRaw.phone);
-    if (!firstName)
-      return res
-        .status(400)
-        .json({ success: false, message: "Enter the buyer's first name" });
     if (!isPhone(phone))
       return res.status(400).json({
         success: false,

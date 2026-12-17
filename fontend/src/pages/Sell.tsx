@@ -53,15 +53,24 @@ const capOf = (l: Line) =>
 // The last 9 digits of a phone, so "0991..." matches "265991..."
 const last9 = (s: string) => s.replace(/\D/g, "").slice(-9);
 
-const emptyBuyer = { firstName: "", lastName: "", phone: "" };
-const nameOf = (b: { firstName: string; lastName: string }) =>
-  [b.firstName, b.lastName].filter(Boolean).join(" ");
+// "265991234567" shown as "0991 234 567" — the number is the identity
+const pretty = (raw: string) => {
+  const d = raw.replace(/\D/g, "");
+  const local = d.startsWith("265") ? "0" + d.slice(3) : d;
+  return local.replace(/^(\d{4})(\d{3})(\d{3})$/, "$1 $2 $3");
+};
+
+const emptyBuyer = { name: "", phone: "" };
+// A chip's person: their name only when one happens to be known
+const personName = (k: { firstName: string; lastName: string }) =>
+  [k.firstName, k.lastName].filter(Boolean).join(" ");
 
 // One screen for every sale. Recording is only writing down what was
 // taken and to whom — no money questions here. Cash is the default for
-// walk-ins; tap a drinker's name and it stays selected for their next
-// round. Money is entered whenever it actually comes, from the list
-// below or the Owed page: whatever is not paid stays a debt.
+// walk-ins; for drinkers the phone number is the identity (tap their
+// number, it stays selected; the name is optional decoration). Money is
+// entered whenever it actually comes, from the list below or the Owed
+// page: whatever is not paid stays a debt.
 export default function Sell() {
   const { user } = useOutletContext<LayoutContext>();
   const [params, setParams] = useSearchParams();
@@ -75,7 +84,7 @@ export default function Sell() {
   const [doneName, setDoneName] = useState<string | null>(null);
   // "Recording for": cash (the default) or one person's tab
   const [who, setWho] = useState<"cash" | "person">("cash");
-  // The selected person's details; filled by a chip or typed by hand
+  // The selected person: number first, name only if it was written down
   const [buyer, setBuyer] = useState({ ...emptyBuyer });
   // True while the "New person" fields are open under the chips
   const [addingNew, setAddingNew] = useState(false);
@@ -115,11 +124,7 @@ export default function Sell() {
   const pickPerson = (k: KnownPerson) => {
     setWho("person");
     setAddingNew(false);
-    setBuyer({
-      firstName: k.firstName,
-      lastName: k.lastName,
-      phone: k.phone,
-    });
+    setBuyer({ name: personName(k), phone: k.phone });
     setError("");
   };
   const pickNew = () => {
@@ -200,14 +205,10 @@ export default function Sell() {
 
   const complete = async () => {
     setError("");
-    // A person's tab needs their details: payments and WhatsApp find
-    // them by name and phone
-    if (who === "person" && !buyer.firstName.trim()) {
-      setError("Enter the buyer's first name");
-      return;
-    }
+    // A person's tab is found by their number — it is required. The name
+    // is optional; payments and WhatsApp fall back to the phone.
     if (who === "person" && last9(buyer.phone).length < 7) {
-      setError("Enter a valid phone number for the buyer");
+      setError("Enter their phone number");
       return;
     }
     setLoading(true);
@@ -222,13 +223,17 @@ export default function Sell() {
             quantity: l.qty,
             unit: l.unit,
           })),
-          ...(who === "person" ? { buyer } : {}),
+          ...(who === "person"
+            ? { buyer: { firstName: buyer.name.trim(), phone: buyer.phone } }
+            : {}),
         }),
       });
       setDoneTotal(total);
-      setDoneName(who === "person" ? nameOf(buyer) : null);
+      setDoneName(
+        who === "person" ? buyer.name.trim() || pretty(buyer.phone) : null,
+      );
       setLines([]);
-      // The person stays selected for their next round; a fresh name
+      // The person stays selected for their next round; a fresh number
       // joins the chips straight away
       if (who === "person") {
         setAddingNew(false);
@@ -257,13 +262,14 @@ export default function Sell() {
         <h1 className="text-2xl font-bold">Sell</h1>
         <p className="text-sm text-muted-foreground">
           Tap what they take, then Record. Walk-ins record as cash. For
-          drinkers tap their name up top first — money is entered whenever
-          it comes, from the list below or Owed.
+          drinkers tap their number up top — the number is what matters,
+          the name is optional. Money is entered whenever it comes, from
+          the list below or Owed.
         </p>
       </div>
 
       {/* Who this sale is written down for. Cash is the default; a
-          drinker's name stays selected for their whole session */}
+          drinker's number stays selected for their whole session */}
       <div className="glass space-y-2 p-3">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Recording for
@@ -285,6 +291,7 @@ export default function Sell() {
               who === "person" &&
               !addingNew &&
               last9(buyer.phone) === last9(k.phone);
+            const label = personName(k);
             return (
               <button
                 key={k.phone}
@@ -296,7 +303,10 @@ export default function Sell() {
                     : "bg-secondary text-secondary-foreground"
                 }`}
               >
-                {nameOf(k)}
+                {pretty(k.phone)}
+                {label && (
+                  <span className="font-normal opacity-70"> · {label}</span>
+                )}
               </button>
             );
           })}
@@ -314,28 +324,11 @@ export default function Sell() {
         </div>
       </div>
 
-      {/* Typing a person in for the first time */}
+      {/* Typing a number in for the first time. Phone first and required,
+          one optional name field — never a name for every walk-in */}
       {who === "person" && addingNew && (
         <div className="glass space-y-2 p-4">
-          <p className="text-sm font-semibold">New person</p>
-          <Field
-            label="First name"
-            value={buyer.firstName}
-            onChange={(e) =>
-              setBuyer({ ...buyer, firstName: e.target.value })
-            }
-            placeholder="e.g. Jane"
-            autoComplete="off"
-          />
-          <Field
-            label="Last name (optional)"
-            value={buyer.lastName}
-            onChange={(e) =>
-              setBuyer({ ...buyer, lastName: e.target.value })
-            }
-            placeholder="e.g. Banda"
-            autoComplete="off"
-          />
+          <p className="text-sm font-semibold">New number</p>
           <Field
             label="Phone"
             type="tel"
@@ -343,6 +336,14 @@ export default function Sell() {
             value={buyer.phone}
             onChange={(e) => setBuyer({ ...buyer, phone: e.target.value })}
             placeholder="e.g. 0991 234 567"
+            autoComplete="off"
+            autoFocus
+          />
+          <Field
+            label="Name (optional)"
+            value={buyer.name}
+            onChange={(e) => setBuyer({ ...buyer, name: e.target.value })}
+            placeholder="Only if you know it"
             autoComplete="off"
           />
         </div>
@@ -520,7 +521,7 @@ export default function Sell() {
                   is not paid later stays on that person's debt */}
               <BigButton onClick={complete} loading={loading}>
                 {who === "person"
-                  ? `Record for ${nameOf(buyer) || "new person"} · ${mk(total)}`
+                  ? `Record for ${buyer.name.trim() || (buyer.phone ? pretty(buyer.phone) : "new number")} · ${mk(total)}`
                   : `Record sale · ${mk(total)}`}
               </BigButton>
             </div>

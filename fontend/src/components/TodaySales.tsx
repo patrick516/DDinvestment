@@ -29,9 +29,11 @@ const hm = (iso: string) =>
 const itemsLine = (items: SoldItem[]) =>
   items.map((i) => `${i.qty} × ${i.name}`).join(", ");
 
+// The number is the identity; the name is only shown when one exists
 const whoOf = (row: RecordedSale) =>
   row.buyer
-    ? [row.buyer.firstName, row.buyer.lastName].filter(Boolean).join(" ")
+    ? [row.buyer.firstName, row.buyer.lastName].filter(Boolean).join(" ") ||
+      row.buyer.phone
     : "Cash sale";
 
 // Everything recorded today, newest first. The shopkeeper opens this

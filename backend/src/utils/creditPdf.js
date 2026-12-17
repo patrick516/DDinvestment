@@ -52,11 +52,12 @@ const header = (doc, title, subtitle) => {
   return 146;
 };
 
-// The buyer block: name, phone, date
+// The buyer block: name (or the number when no name was given), phone, date
 const buyerBlock = (doc, y, credit, dateLabel) => {
+  const shown = buyerName(credit.buyer);
   doc.fillColor(C.mute).font("Helvetica").fontSize(9).text("SOLD TO", 40, y);
-  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(13).text(buyerName(credit.buyer), 40, y + 14);
-  doc.fillColor(C.mute).font("Helvetica").fontSize(10).text(credit.buyer.phone, 40, y + 32);
+  doc.fillColor(C.ink).font("Helvetica-Bold").fontSize(13).text(shown || credit.buyer.phone, 40, y + 14);
+  if (shown) doc.fillColor(C.mute).font("Helvetica").fontSize(10).text(credit.buyer.phone, 40, y + 32);
   doc
     .fillColor(C.mute)
     .font("Helvetica")

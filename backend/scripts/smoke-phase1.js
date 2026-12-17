@@ -717,16 +717,8 @@ const run = async () => {
     assert.equal(loan.status, 201, `loan product: ${JSON.stringify(loan)}`);
     const rum = loan.data;
 
-    // A loan without a buyer's name or phone is refused before stock moves
-    const noName = await api("/sales", {
-      method: "POST",
-      token: login.token,
-      body: {
-        items: [{ productId: rum._id, quantity: 1 }],
-        buyer: { firstName: "  ", phone: "0991234567" },
-      },
-    });
-    assert.equal(noName.status, 400, "loan without a name refused");
+    // A loan without a valid phone is refused before stock moves — the
+    // number is the buyer's identity, a name is never required
     const noPhone = await api("/sales", {
       method: "POST",
       token: login.token,
@@ -742,7 +734,7 @@ const run = async () => {
       10,
       "a refused loan sells nothing",
     );
-    ok("loan sales validate the buyer before anything leaves the shelf");
+    ok("loan sales validate the buyer's phone before anything leaves the shelf");
 
     // A cash sale returns no credit block at all
     const cash = await api("/sales", {
@@ -975,18 +967,15 @@ const run = async () => {
     );
     ok("payment rules: over the total and short without a buyer refused");
 
-    // The real ending: MK 4,000 drunk, MK 2,000 handed over now, MK 2,000 owed
+    // The real ending: MK 4,000 drunk, MK 2,000 handed over now, MK 2,000
+    // owed. Recorded with the number alone — no name needed anywhere.
     const part = await api("/sales", {
       method: "POST",
       token,
       body: {
         items: [{ productId: rum._id, quantity: 2 }],
         received: 2000,
-        buyer: {
-          firstName: "Patrick",
-          lastName: "Phiri",
-          phone: "0777123456",
-        },
+        buyer: { phone: "0777123456" },
       },
     });
     assert.equal(part.status, 201, `partial sale: ${JSON.stringify(part)}`);
@@ -1007,6 +996,11 @@ const run = async () => {
       (r) => r.buyer && r.buyer.phone === "265777123456",
     );
     assert.ok(patrickRow, "Patrick's checkout is on the list");
+    assert.equal(
+      patrickRow.buyer.firstName,
+      "",
+      "recorded by number alone — no name needed",
+    );
     assert.equal(patrickRow.total, 4000, "the total written down");
     assert.equal(patrickRow.paid, 2000, "the down payment arrived");
     assert.equal(patrickRow.balance, 2000, "the rest is still owed");
@@ -1016,6 +1010,15 @@ const run = async () => {
     assert.equal(cashRow.paid, cashRow.total, "cash rows are fully paid");
     assert.equal(cashRow.balance, 0, "cash rows owe nothing");
     ok("recorded-today list: part-paid row keeps total, paid and balance");
+
+    // A nameless drinker still lands on the Sell chips: number only
+    const debtsNow = await api("/credit-sales", { token: login.token });
+    const knownPat = (debtsNow.known || []).find(
+      (k) => k.phone === "265777123456",
+    );
+    assert.ok(knownPat, "the chips list Patrick by number");
+    assert.equal(knownPat.firstName, "", "his chip carries no name");
+    ok("chips list a nameless drinker by number");
 
     // He comes back with MK 1,000: the balance drops to MK 1,000
     const patPay = await api("/credit-sales/payments", {

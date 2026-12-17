@@ -15,9 +15,10 @@ const documentSchema = new mongoose.Schema(
       required: true,
     },
     // Snapshot of the buyer at generation time, so old documents stay
-    // readable even if the credit sale record is later removed
+    // readable even if the credit sale record is later removed. The
+    // phone is the identity; the name is optional
     buyer: {
-      firstName: { type: String, required: true },
+      firstName: { type: String, default: "" },
       lastName: { type: String, default: "" },
       phone: { type: String, required: true },
     },
