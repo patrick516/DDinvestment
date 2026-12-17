@@ -1,6 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { normalizePhone, isPhone, waLink } = require("../src/utils/whatsapp");
+const {
+  normalizePhone,
+  isPhone,
+  waLink,
+  quotationMessage,
+} = require("../src/utils/whatsapp");
 const { allocatePayment, totalBalance } = require("../src/utils/debt");
 
 // ---- Phone numbers ------------------------------------------------------
@@ -96,4 +101,29 @@ test("allocatePayment skips loans that are already clear", () => {
 test("totalBalance sums every open loan", () => {
   assert.equal(totalBalance([loan("a", 1000), loan("b", 2500)]), 3500);
   assert.equal(totalBalance([]), 0);
+});
+
+// ---- The quotation WhatsApp message -----------------------------------
+
+const quote = (over) => ({
+  buyer: { firstName: "Jane", lastName: "Banda" },
+  items: [{ quantity: 3, name: "Loan Rum" }],
+  total: 6000,
+  paid: 0,
+  balance: 6000,
+  ...over,
+});
+
+test("quotationMessage reports what arrived and what is left", () => {
+  const msg = quotationMessage(quote({ paid: 4000, balance: 2000 }));
+  assert.match(msg, /Total: MK 6,000/);
+  assert.match(msg, /Paid so far: MK 4,000/);
+  assert.match(msg, /Still owing: MK 2,000/);
+  assert.match(msg, /Please pay the rest when you can/);
+});
+
+test("quotationMessage with nothing paid just asks to pay later", () => {
+  const msg = quotationMessage(quote());
+  assert.ok(!msg.includes("Paid so far"), "no payment, no payment line");
+  assert.match(msg, /Please pay when you can/);
 });

@@ -264,8 +264,10 @@ export type Dashboard = {
     profit?: number;
     missingCost?: number;
     margin?: number;
+    // Money that actually arrived today: cash sales plus payments on
+    // older debts, so it is the drawer count, not the sales figure
+    received?: number;
     // Profit with the loans counted and without them (owners only)
-    cashRevenue?: number;
     cashProfit?: number;
     loanRevenue?: number;
     loanProfit?: number;
@@ -332,7 +334,7 @@ export type CreditLoan = {
   total: number;
   paid: number;
   balance: number;
-  status: "unpaid" | "partial" | "paid";
+  status: "unpaid" | "partial" | "paid" | "waived";
   items: { name: string; quantity: number; unit: "bottle" | "shot" }[];
 };
 

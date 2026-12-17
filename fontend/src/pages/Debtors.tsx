@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import {
   ChevronDown,
   ChevronUp,
@@ -10,7 +10,7 @@ import {
 import { api } from "@/lib/api";
 import { money } from "@/lib/format";
 import { sendPdfOnWhatsApp } from "@/lib/waShare";
-import type { Debtor, PaymentResult } from "@/types";
+import type { Debtor, LayoutContext, PaymentResult } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 
@@ -25,13 +25,20 @@ const fullName = (p: Debtor) =>
   [p.firstName, p.lastName].filter(Boolean).join(" ");
 
 export default function Debtors() {
+  const { user } = useOutletContext<LayoutContext>();
+  // Only the owner may cross a balance out instead of collecting it
+  const owner = user?.role === "owner";
   // null = still loading
   const [people, setPeople] = useState<Debtor[] | null>(null);
   const [totals, setTotals] = useState({ owed: 0, people: 0 });
   const [error, setError] = useState("");
-  // Whose payment form is open, and whose loans are expanded
+  // Whose payment form is open, whose loans are expanded, and which
+  // balance is waiting to be crossed out
   const [payFor, setPayFor] = useState<string | null>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
+  const [waiveFor, setWaiveFor] = useState<string | null>(null);
+  const [waiveReason, setWaiveReason] = useState("");
+  const [waiveBusy, setWaiveBusy] = useState(false);
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   // The last saved payment, shown on that person's card
@@ -72,6 +79,27 @@ export default function Debtors() {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
       setBusy(false);
+    }
+  };
+
+  // The owner crosses out what is left: the money was never received,
+  // so it disappears from every total without counting as a payment
+  const waive = async (id: string) => {
+    setError("");
+    setWaiveBusy(true);
+    try {
+      await api(`/credit-sales/${id}/waive`, {
+        method: "POST",
+        body: JSON.stringify({ reason: waiveReason }),
+      });
+      setWaiveFor(null);
+      setWaiveReason("");
+      setResult(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setWaiveBusy(false);
     }
   };
 
@@ -266,17 +294,66 @@ export default function Debtors() {
                       {p.loans.map((l) => (
                         <li
                           key={l._id}
-                          className="flex items-center justify-between rounded-xl bg-secondary/60 px-3 py-2 text-sm"
+                          className="rounded-xl bg-secondary/60 px-3 py-2 text-sm"
                         >
-                          <span className="text-muted-foreground">
-                            {fmtDay(l.date)} ·{" "}
-                            {l.items
-                              .map((i) => `${i.quantity} × ${i.name}`)
-                              .join(", ")}
-                          </span>
-                          <span className="shrink-0 pl-2 font-semibold">
-                            {l.balance > 0 ? money(l.balance) : "paid"}
-                          </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">
+                              {fmtDay(l.date)} ·{" "}
+                              {l.items
+                                .map((i) => `${i.quantity} × ${i.name}`)
+                                .join(", ")}
+                            </span>
+                            <span className="shrink-0 pl-2 font-semibold">
+                              {l.balance > 0 ? money(l.balance) : "paid"}
+                            </span>
+                          </div>
+
+                          {/* Owner only: stop chasing what will not come */}
+                          {owner && l.balance > 0 && waiveFor !== l._id && (
+                            <div className="mt-1 flex justify-end">
+                              <button
+                                onClick={() => {
+                                  setWaiveFor(l._id);
+                                  setWaiveReason("");
+                                }}
+                                className="text-xs font-semibold text-muted-foreground underline"
+                              >
+                                Waive the rest
+                              </button>
+                            </div>
+                          )}
+                          {waiveFor === l._id && (
+                            <div className="mt-2 space-y-2 rounded-lg bg-white/90 p-2">
+                              <p className="font-medium text-amber-900">
+                                Cross out {money(l.balance)}? It will not
+                                count as money received.
+                              </p>
+                              <input
+                                value={waiveReason}
+                                onChange={(e) => setWaiveReason(e.target.value)}
+                                placeholder="Reason (optional)"
+                                maxLength={200}
+                                className="h-10 w-full rounded-xl border border-input bg-white px-3 text-sm outline-none focus:border-primary"
+                              />
+                              <div className="grid grid-cols-2 gap-2">
+                                <BigButton
+                                  variant="soft"
+                                  onClick={() => {
+                                    setWaiveFor(null);
+                                    setWaiveReason("");
+                                  }}
+                                >
+                                  Cancel
+                                </BigButton>
+                                <BigButton
+                                  loading={waiveBusy}
+                                  onClick={() => waive(l._id)}
+                                >
+                                  Waive it
+                                </BigButton>
+                              </div>
+                            </div>
+                          )}
                         </li>
                       ))}
                     </ul>

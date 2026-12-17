@@ -96,7 +96,7 @@ export default function TodaySales({ refreshKey = 0 }: { refreshKey?: number }) 
         <div>
           <h2 className="text-lg font-bold">Recorded today</h2>
           <p className="text-xs text-muted-foreground">
-            Settle a person when they leaves — the balance is worked out
+            Settle a person when they leave — the balance is worked out
             for you.
           </p>
         </div>

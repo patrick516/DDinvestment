@@ -930,17 +930,143 @@ const run = async () => {
     assert.equal(setAtt.status, 403, "attendant cannot change settings");
     ok("shop details save, the old threshold still works, attendant refused");
 
+    // --- the one-screen ending: paid now, later, or in between ---------
+    // More than the total is refused, and a balance without a buyer is
+    // refused too — both times the shelf is given back exactly
+    const overPay = await api("/sales", {
+      method: "POST",
+      token,
+      body: {
+        items: [{ productId: rum._id, quantity: 1 }],
+        received: 9999,
+        buyer: { firstName: "Patrick", phone: "0777123456" },
+      },
+    });
+    assert.equal(overPay.status, 400, "payment over the total refused");
+    assert.match(overPay.message, /more than the total/i);
+    const shortNoBuyer = await api("/sales", {
+      method: "POST",
+      token,
+      body: { items: [{ productId: rum._id, quantity: 1 }], received: 1000 },
+    });
+    assert.equal(
+      shortNoBuyer.status,
+      400,
+      "short sale without a buyer refused",
+    );
+    assert.match(shortNoBuyer.message, /buyer's details/i);
+    const stockBefore = await api("/products", { token });
+    assert.equal(
+      stockBefore.data.find((p) => p._id === rum._id).currentStock,
+      2,
+      "a refused sale sells nothing",
+    );
+    ok("payment rules: over the total and short without a buyer refused");
+
+    // The real ending: MK 4,000 drunk, MK 2,000 handed over now, MK 2,000 owed
+    const part = await api("/sales", {
+      method: "POST",
+      token,
+      body: {
+        items: [{ productId: rum._id, quantity: 2 }],
+        received: 2000,
+        buyer: {
+          firstName: "Patrick",
+          lastName: "Phiri",
+          phone: "0777123456",
+        },
+      },
+    });
+    assert.equal(part.status, 201, `partial sale: ${JSON.stringify(part)}`);
+    assert.equal(part.total, 4000, "the whole total is recorded");
+    assert.ok(part.credit && part.credit.id, "the debt came back");
+    const afterPart = await api("/products", { token });
+    assert.equal(
+      afterPart.data.find((p) => p._id === rum._id).currentStock,
+      0,
+      "the part-paid goods left the shelf (2 - 2)",
+    );
+    ok("partial sale: MK 2,000 received of MK 4,000, stock down");
+
+    // The recorded-today list carries every checkout, newest first
+    const todayList = await api("/sales/today", { token: login.token });
+    assert.equal(todayList.status, 200, "attendant opens today's list");
+    const patrickRow = todayList.data.find(
+      (r) => r.buyer && r.buyer.phone === "265777123456",
+    );
+    assert.ok(patrickRow, "Patrick's checkout is on the list");
+    assert.equal(patrickRow.total, 4000, "the total written down");
+    assert.equal(patrickRow.paid, 2000, "the down payment arrived");
+    assert.equal(patrickRow.balance, 2000, "the rest is still owed");
+    assert.equal(patrickRow.status, "partial", "part paid");
+    const cashRow = todayList.data.find((r) => r.status === "cash");
+    assert.ok(cashRow, "cash checkouts are on the list");
+    assert.equal(cashRow.paid, cashRow.total, "cash rows are fully paid");
+    assert.equal(cashRow.balance, 0, "cash rows owe nothing");
+    ok("recorded-today list: part-paid row keeps total, paid and balance");
+
+    // He comes back with MK 1,000: the balance drops to MK 1,000
+    const patPay = await api("/credit-sales/payments", {
+      method: "POST",
+      token: login.token,
+      body: { phone: "0777123456", amount: 1000 },
+    });
+    assert.equal(patPay.status, 200, `payment: ${JSON.stringify(patPay)}`);
+    assert.equal(patPay.data.balance, 1000, "MK 1,000 still owed");
+    assert.equal(patPay.data.settled, false, "not settled yet");
+    ok("settling when they leave: MK 1,000 received, MK 1,000 left");
+
+    // The attendant can never cross a balance out; the owner can
+    const openNow = await api("/credit-sales", { token: login.token });
+    assert.equal(openNow.data.length, 1, "Patrick still owes");
+    const oweId = openNow.data[0].loans[0]._id;
+    const waiveAtt = await api(`/credit-sales/${oweId}/waive`, {
+      method: "POST",
+      token: login.token,
+      body: {},
+    });
+    assert.equal(waiveAtt.status, 403, "attendant cannot waive");
+    const waiveOk = await api(`/credit-sales/${oweId}/waive`, {
+      method: "POST",
+      token,
+      body: { reason: "Settled with a favour" },
+    });
+    assert.equal(waiveOk.status, 200, `waive: ${JSON.stringify(waiveOk)}`);
+    assert.equal(waiveOk.data.waived, 1000, "the crossed-out amount");
+    assert.equal(waiveOk.data.balance, 0, "nothing left to collect");
+    const waiveAgain = await api(`/credit-sales/${oweId}/waive`, {
+      method: "POST",
+      token,
+      body: {},
+    });
+    assert.equal(
+      waiveAgain.status,
+      400,
+      "a waived loan cannot be waived twice",
+    );
+    const afterWaive = await api("/credit-sales", { token });
+    assert.equal(afterWaive.data.length, 0, "the book is clear");
+    assert.equal(afterWaive.totals.owed, 0, "nobody owes anymore");
+    ok("owner waives what is left; the attendant is refused");
+
     // --- dashboard: profit with the loans and without ------------------
-    // Jane settled her account, so nothing is owed any more, but today's
-    // two loans (MK 14,000, profit MK 7,000) still show in the numbers.
+    // Jane settled her account and Patrick's remainder was waived, so
+    // nothing is owed any more. Today's three loans still show: Jane's
+    // two (MK 14,000) plus Patrick's part-paid one (MK 4,000) = MK 18,000.
     const dashC = await api("/dashboard", { token });
     assert.equal(dashC.status, 200, "owner dashboard");
     assert.ok(dashC.loans, "dashboard carries the credit book");
     assert.equal(dashC.loans.owed, 0, "nobody owes after the settlement");
     assert.equal(dashC.loans.people, 0, "no people owing");
     assert.equal(dashC.loans.open, 0, "no open loans");
-    assert.equal(dashC.loans.today.revenue, 14000, "today's loan sales");
-    assert.equal(dashC.loans.today.profit, 7000, "today's loan profit");
+    assert.equal(dashC.loans.today.revenue, 18000, "today's loan sales");
+    assert.equal(dashC.loans.today.profit, 9000, "today's loan profit");
+    assert.equal(typeof dashC.today.received, "number", "money received today");
+    // The drawer counts cash sales plus every payment (MK 17,000 today)
+    assert.ok(
+      dashC.today.received >= 17000,
+      `received ${dashC.today.received} covers cash + payments`,
+    );
     assert.equal(typeof dashC.today.cashProfit, "number", "cash profit today");
     assert.equal(typeof dashC.today.loanProfit, "number", "loan profit today");
     // The two halves add up to the headline profit
@@ -954,25 +1080,38 @@ const run = async () => {
     assert.ok(dashAtt.loans, "attendant sees the credit book");
     assert.equal(dashAtt.loans.owed, 0, "attendant: nothing owed");
     assert.equal(
+      typeof dashAtt.today.received,
+      "number",
+      "attendant sees the drawer count",
+    );
+    assert.equal(
       dashAtt.today.cashProfit,
       undefined,
       "no profit numbers for attendants",
     );
-    ok("dashboard: cash vs loan profit, and who still owes");
+    ok("dashboard: money received, cash vs loan profit, who still owes");
 
     // --- the debtors report --------------------------------------------
     const cred = await api("/reports/credit?period=day", { token });
     assert.equal(cred.status, 200, `credit report: ${JSON.stringify(cred)}`);
-    assert.equal(cred.period.loans, 2, "two loans in the period");
-    assert.equal(cred.period.revenue, 14000, "loan sales counted");
-    assert.equal(cred.period.cost, 7000, "cost of the loan goods");
-    assert.equal(cred.period.profit, 7000, "profit on the loans");
-    assert.equal(cred.period.paidInPeriod, 14000, "every payment arrived");
+    assert.equal(cred.period.loans, 3, "three loans in the period");
+    assert.equal(cred.period.revenue, 18000, "loan sales counted");
+    assert.equal(cred.period.cost, 9000, "cost of the loan goods");
+    assert.equal(cred.period.profit, 9000, "profit on the loans");
+    assert.equal(
+      cred.period.paidInPeriod,
+      17000,
+      "every payment arrived, down payments included",
+    );
     assert.equal(cred.totals.owed, 0, "the book is clear");
     assert.equal(cred.debtors.length, 0, "nobody on the debtors list");
-    assert.equal(cred.allTime.lent, 14000, "all-time lent");
-    assert.equal(cred.allTime.paid, 14000, "all-time paid back");
-    assert.equal(cred.allTime.settled, 2, "both loans settled");
+    assert.equal(cred.allTime.lent, 18000, "all-time lent");
+    assert.equal(cred.allTime.paid, 17000, "all-time paid back");
+    assert.equal(
+      cred.allTime.settled,
+      2,
+      "the two fully paid loans settled (waived is not paid)",
+    );
     // The same as a downloadable PDF, and attendants are kept out
     const pdfRes = await fetch(BASE + "/reports/credit/pdf?period=day", {
       headers: { Authorization: `Bearer ${token}` },

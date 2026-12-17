@@ -14,6 +14,10 @@ export default function TodayCard({ d }: { d: Dashboard }) {
   const profit = t.profit ?? 0;
   const missing = t.missingCost ?? 0;
   const change = t.revenueVsYesterday ?? null;
+  // The drawer count: cash sales plus every payment taken today
+  const received = t.received ?? t.revenue;
+  // What today's selling came to, and how much of it is still out on loan
+  const loanOut = t.loanRevenue ?? 0;
   // Colour the profit only when something has happened today
   const active = t.revenue > 0 || missing > 0;
 
@@ -58,7 +62,16 @@ export default function TodayCard({ d }: { d: Dashboard }) {
             ? "Money received (closing day)"
             : "Money received today"}
         </p>
-        <p className="text-4xl font-bold">{money(t.revenue)}</p>
+        <p className="text-4xl font-bold">{money(received)}</p>
+        {/* When the sales figure differs from the cash in hand, show it:
+            part of today's selling is still out on loan, and payments on
+            older debts add to the drawer without touching sales */}
+        {(received !== t.revenue || loanOut > 0) && (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Sales today {money(t.revenue)}
+            {loanOut > 0 && <> · {money(loanOut)} on loan</>}
+          </p>
+        )}
         {owner && t.yesterdaySoFar && (
           <p
             className={`mt-1 flex items-center gap-1 text-sm font-medium ${change === null ? "text-muted-foreground" : change >= 0 ? "text-emerald-700" : "text-red-700"}`}

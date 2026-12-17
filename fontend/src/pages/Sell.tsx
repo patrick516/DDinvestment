@@ -15,7 +15,7 @@ import {
 import { api } from "@/lib/api";
 import { unitCost } from "@/lib/format";
 import { sendPdfOnWhatsApp } from "@/lib/waShare";
-import type { LayoutContext, Product, SaleCredit } from "@/types";
+import type { Debtor, LayoutContext, Product, SaleCredit } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 import ProductSelect from "@/components/ProductSelect";
@@ -73,6 +73,11 @@ export default function Sell() {
     lastName: "",
     phone: "",
   });
+  // People who already owe something: one tap fills their details, so
+  // the usual "pay later" ending takes two taps instead of typing
+  const [known, setKnown] = useState<
+    { firstName: string; lastName: string; phone: string }[] | null
+  >(null);
   const [loading, setLoading] = useState(false);
   // Bumped after every sale so the list below shows it straight away
   const [saleKey, setSaleKey] = useState(0);
@@ -164,6 +169,22 @@ export default function Sell() {
   const owed = total - paid;
   const short = paid < total;
 
+  // The moment money falls short of the total, have the regulars ready
+  useEffect(() => {
+    if (!short || known) return;
+    api<{ data: Debtor[] }>("/credit-sales")
+      .then((r) =>
+        setKnown(
+          r.data.slice(0, 8).map((d) => ({
+            firstName: d.firstName,
+            lastName: d.lastName,
+            phone: d.phone,
+          })),
+        ),
+      )
+      .catch(() => setKnown([]));
+  }, [short, known]);
+
   const complete = async () => {
     setError("");
     // Money short of the total leaves a balance: the buyer must be known
@@ -197,6 +218,8 @@ export default function Sell() {
       setDoneTotal(total);
       setLines([]);
       setSaleKey((k) => k + 1);
+      // Back to the top: the confirmation and its send buttons wait there
+      window.scrollTo({ top: 0, behavior: "smooth" });
       // Stock changed, so get the fresh numbers
       load();
     } catch (err) {
@@ -211,9 +234,9 @@ export default function Sell() {
       <div>
         <h1 className="text-2xl font-bold">Sell</h1>
         <p className="text-sm text-muted-foreground">
-          Tap an item or use Scan. Each starts at 1. Items sold by shots
-          start in shots. Lower "Paid now" under the total when they pay
-          less — the rest is written down as owed.
+          Tap an item to add it. They paid everything? Tap Complete sale.
+          Paying later or less? Tap Pay later — the rest is written down
+          as owed and settled from the list below.
         </p>
       </div>
 
@@ -451,13 +474,45 @@ export default function Sell() {
                 </p>
               )}
 
-              {/* Money short of the total: who is taking the rest? */}
+              {/* Money short of the total: who is taking the rest?
+                  One tap on a regular fills everything in */}
               {short && (
                 <div className="space-y-2">
                   <p className="text-xs text-muted-foreground">
                     Who is taking the rest? A quotation is made to send on
                     WhatsApp.
                   </p>
+                  {known && known.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {known.map((k) => {
+                        const active =
+                          buyer.phone.replace(/\D/g, "").slice(-9) ===
+                          k.phone.replace(/\D/g, "").slice(-9);
+                        return (
+                          <button
+                            key={k.phone}
+                            type="button"
+                            onClick={() =>
+                              setBuyer({
+                                firstName: k.firstName,
+                                lastName: k.lastName,
+                                phone: k.phone,
+                              })
+                            }
+                            className={`rounded-full px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                              active
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-secondary text-secondary-foreground"
+                            }`}
+                          >
+                            {[k.firstName, k.lastName]
+                              .filter(Boolean)
+                              .join(" ")}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <Field
                     label="First name"
                     value={buyer.firstName}

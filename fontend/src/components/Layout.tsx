@@ -14,11 +14,13 @@ import {
   HandCoins,
   LayoutDashboard,
   LogOut,
+  Menu,
   PackagePlus,
   Settings,
   TrendingUp,
   Undo2,
   UserRound,
+  X,
   type LucideIcon,
   ShoppingCart,
 } from "lucide-react";
@@ -68,14 +70,10 @@ const menu: Group[] = [
   },
 ];
 
-const tabPaths = [
-  "/",
-  "/sell",
-  "/stock-in",
-  "/stock-take",
-  "/products",
-  "/debtors",
-];
+// The three tabs that stay on the phone's bottom bar. Everything else
+// (restocking, products, reports, settings...) lives behind "More", so
+// the daily flow — Home, Sell, Owed — never needs more than one tap
+const tabPaths = ["/", "/sell", "/debtors"];
 
 export default function Layout() {
   const navigate = useNavigate();
@@ -83,6 +81,8 @@ export default function Layout() {
   const { pathname } = useLocation();
   const [user, setUser] = useState<User | null>(() => getCachedUser());
   const [lowCount, setLowCount] = useState(0);
+  // The "More" sheet on phones: the pages that are not daily work
+  const [moreOpen, setMoreOpen] = useState(false);
   // The shop-wide low stock level. 10 until the owner changes it in Profile
   const [lowStockThreshold, setLowStockThreshold] = useState(10);
 
@@ -126,6 +126,10 @@ export default function Layout() {
   const tabs = menu
     .flatMap((g) => g.items)
     .filter((i) => tabPaths.includes(i.to) && show(i));
+  // Everything the bottom bar leaves out, for the More sheet
+  const moreItems = menu
+    .flatMap((g) => g.items)
+    .filter((i) => !tabPaths.includes(i.to) && show(i));
 
   // A new person must choose their own password before using the app
   if (user?.mustChangePassword)
@@ -253,7 +257,7 @@ export default function Layout() {
         </main>
       </div>
 
-      {/* Phone bottom tab bar: hidden on desktop */}
+      {/* Phone bottom tab bar: three daily tabs and one for the rest */}
       <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-white/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
         {tabs.map((item) => (
           <NavLink
@@ -281,7 +285,58 @@ export default function Layout() {
             )}
           </NavLink>
         ))}
+        {/* Everything else, one tap away in a sheet */}
+        {moreItems.length > 0 && (
+          <button
+            onClick={() => setMoreOpen(true)}
+            className="flex flex-1 flex-col items-center gap-1 py-2 text-xs font-medium text-muted-foreground"
+          >
+            <span className="flex h-8 w-14 items-center justify-center rounded-full">
+              <Menu size={20} />
+            </span>
+            More
+          </button>
+        )}
       </nav>
+
+      {/* The rest of the pages, on a sheet that slides up over the bar */}
+      {moreOpen && (
+        <div
+          className="fixed inset-0 z-40 lg:hidden"
+          onClick={() => setMoreOpen(false)}
+        >
+          <div className="absolute inset-0 bg-black/40" />
+          <div
+            className="absolute inset-x-0 bottom-0 max-h-[70vh] overflow-y-auto rounded-t-3xl border-t border-border bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <p className="font-bold">More</p>
+              <button
+                onClick={() => setMoreOpen(false)}
+                aria-label="Close"
+                className="flex h-10 w-10 items-center justify-center rounded-xl hover:bg-accent"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              {moreItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === "/"}
+                  onClick={() => setMoreOpen(false)}
+                  className="flex flex-col items-center gap-1.5 rounded-2xl bg-secondary/60 px-2 py-3 text-center text-xs font-medium text-foreground transition active:scale-95"
+                >
+                  <item.icon size={22} />
+                  {item.text}
+                </NavLink>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
