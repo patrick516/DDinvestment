@@ -31,9 +31,17 @@ const creditSaleSchema = new mongoose.Schema(
     balance: { type: Number, required: true, min: 0 },
     status: {
       type: String,
-      enum: ["unpaid", "partial", "paid"],
+      enum: ["unpaid", "partial", "paid", "waived"],
       default: "unpaid",
     },
+    // Set when the owner crosses the remainder out instead of collecting:
+    // never counted as money received, only the balance is cleared
+    waivedReason: { type: String, default: "" },
+    waivedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+    waivedAt: { type: Date },
     // Every payment received against this loan, oldest first. Subdocs keep
     // their _id so a failed multi-loan payment can be rolled back exactly.
     payments: [

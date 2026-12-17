@@ -26,12 +26,19 @@ const name = (b) => [b.firstName, b.lastName].filter(Boolean).join(" ");
 exports.itemsLine = (items) =>
   items.map((i) => `${i.quantity} × ${i.name}`).join(", ");
 
-exports.quotationMessage = (credit) =>
-  `Hello ${name(credit.buyer)}, here is your quotation from DD Investment for goods taken today: ${exports.itemsLine(
+exports.quotationMessage = (credit) => {
+  const head = `Hello ${name(credit.buyer)}, here is your quotation from DD Investment for goods taken today: ${exports.itemsLine(
     credit.items,
-  )}. Total: MK ${Math.round(
-    credit.total,
-  ).toLocaleString("en-US")}. Please pay when you can. Thank you!`;
+  )}. Total: MK ${Math.round(credit.total).toLocaleString("en-US")}.`;
+  // A part payment at the time of the sale: say what arrived and what is left
+  if (credit.paid > 0)
+    return `${head} Paid so far: MK ${Math.round(
+      credit.paid,
+    ).toLocaleString("en-US")}. Still owing: MK ${Math.round(
+      credit.balance,
+    ).toLocaleString("en-US")}. Please pay the rest when you can. Thank you!`;
+  return `${head} Please pay when you can. Thank you!`;
+};
 
 exports.receiptMessage = (credit, amount, balance) =>
   `Hello ${name(

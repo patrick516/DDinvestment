@@ -20,6 +20,7 @@ import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 import ProductSelect from "@/components/ProductSelect";
 import Thumb from "@/components/Thumb";
+import TodaySales from "@/components/TodaySales";
 
 // One item in the basket: the unit it is counted in, and how many
 type Unit = "bottle" | "shot";
@@ -46,10 +47,11 @@ const lineCost = (l: Line) =>
 const capOf = (l: Line) =>
   l.unit === "shot" ? shotCap(l.product) : l.product.currentStock;
 
-// The same screen sells for cash on /sell and on loan on /sell-loan.
-// In loan mode every sale records the buyer and is a loan: nothing here
-// ever mixes the two, so the cash screen stays exactly as it always was.
-export default function Sell({ loan = false }: { loan?: boolean }) {
+// One screen for every sale. The "Paid now" field under the total
+// decides what happens: left at the total it is a plain cash sale,
+// lowered below it (or set to 0) the rest becomes a debt the person
+// can settle later from the "Recorded today" list on this same page.
+export default function Sell() {
   const { user } = useOutletContext<LayoutContext>();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -58,15 +60,22 @@ export default function Sell({ loan = false }: { loan?: boolean }) {
   const [error, setError] = useState("");
   // The total of the sale that was just completed
   const [doneTotal, setDoneTotal] = useState<number | null>(null);
-  // Loan mode only: the quotation link to send on WhatsApp
+  // How much of it was handed over at once (0 = fully on loan)
+  const [donePaid, setDonePaid] = useState(0);
+  // The quotation link to send on WhatsApp when something is still owed
   const [doneCredit, setDoneCredit] = useState<SaleCredit | null>(null);
-  // Loan mode only: who is taking the goods
+  // "Paid now": null = untouched = the full total. Once edited the
+  // value is pinned, so adding another item keeps what they handed over.
+  const [paidStr, setPaidStr] = useState<string | null>(null);
+  // Who is taking the rest — shown only when money is short of the total
   const [buyer, setBuyer] = useState({
     firstName: "",
     lastName: "",
     phone: "",
   });
   const [loading, setLoading] = useState(false);
+  // Bumped after every sale so the list below shows it straight away
+  const [saleKey, setSaleKey] = useState(0);
   // Remembers which scan we already added, so it is never added twice
   const handled = useRef("");
 
@@ -149,49 +158,45 @@ export default function Sell({ loan = false }: { loan?: boolean }) {
     (s, l) => s + l.qty * (linePrice(l) - lineCost(l)),
     0,
   );
+  // What they actually hand over right now. An untouched field means
+  // the full total arrived; anything lower leaves a balance behind.
+  const paid = paidStr === null ? total : Math.max(0, Number(paidStr) || 0);
+  const owed = total - paid;
+  const short = paid < total;
 
   const complete = async () => {
     setError("");
-    // On loan: the buyer's details are part of the sale
-    if (loan && !buyer.firstName.trim()) {
+    // Money short of the total leaves a balance: the buyer must be known
+    if (short && !buyer.firstName.trim()) {
       setError("Enter the buyer's first name");
       return;
     }
-    if (loan && buyer.phone.replace(/\D/g, "").length < 7) {
+    if (short && buyer.phone.replace(/\D/g, "").length < 7) {
       setError("Enter a valid phone number for the buyer");
       return;
     }
     setLoading(true);
     try {
-      if (loan) {
-        const r = await api<{ credit?: SaleCredit }>("/sales", {
-          method: "POST",
-          body: JSON.stringify({
-            items: lines.map((l) => ({
-              productId: l.product._id,
-              quantity: l.qty,
-              unit: l.unit,
-            })),
-            buyer,
-          }),
-        });
-        setDoneCredit(r.credit ?? null);
-        setBuyer({ firstName: "", lastName: "", phone: "" });
-      } else {
-        // Cash: the plain sale, exactly as it has always worked
-        await api("/sales", {
-          method: "POST",
-          body: JSON.stringify({
-            items: lines.map((l) => ({
-              productId: l.product._id,
-              quantity: l.qty,
-              unit: l.unit,
-            })),
-          }),
-        });
-      }
+      const r = await api<{ credit?: SaleCredit }>("/sales", {
+        method: "POST",
+        body: JSON.stringify({
+          items: lines.map((l) => ({
+            productId: l.product._id,
+            quantity: l.qty,
+            unit: l.unit,
+          })),
+          received: paid,
+          // Only a balance needs the buyer's details
+          ...(short ? { buyer } : {}),
+        }),
+      });
+      setDoneCredit(r.credit ?? null);
+      setDonePaid(paid);
+      setBuyer({ firstName: "", lastName: "", phone: "" });
+      setPaidStr(null);
       setDoneTotal(total);
       setLines([]);
+      setSaleKey((k) => k + 1);
       // Stock changed, so get the fresh numbers
       load();
     } catch (err) {
@@ -204,13 +209,11 @@ export default function Sell({ loan = false }: { loan?: boolean }) {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold">
-          {loan ? "Sell on loan" : "Sell"}
-        </h1>
+        <h1 className="text-2xl font-bold">Sell</h1>
         <p className="text-sm text-muted-foreground">
-          {loan
-            ? "Everything recorded here is a loan: the buyer pays later. Tap an item to add it."
-            : "Tap an item or use Scan. Each starts at 1. Items sold by shots start in shots."}
+          Tap an item or use Scan. Each starts at 1. Items sold by shots
+          start in shots. Lower "Paid now" under the total when they pay
+          less — the rest is written down as owed.
         </p>
       </div>
 
@@ -247,7 +250,9 @@ export default function Sell({ loan = false }: { loan?: boolean }) {
       {doneCredit && (
         <div className="space-y-2 rounded-xl bg-emerald-100 p-3">
           <p className="font-medium text-emerald-800">
-            Loan saved. Total {mk(doneTotal ?? 0)} owed.
+            {donePaid > 0
+              ? `Sale saved. Received ${mk(donePaid)} · ${mk((doneTotal ?? 0) - donePaid)} still owed.`
+              : `Sale saved on loan. ${mk(doneTotal ?? 0)} owed.`}
           </p>
           {doneCredit.whatsappUrl && (
             <button
@@ -397,26 +402,61 @@ export default function Sell({ loan = false }: { loan?: boolean }) {
             );
           })}
 
-          {/* Total and the button, shown once the basket has something */}
+          {/* Total, what they hand over, and the button */}
           {lines.length > 0 && (
             <div className="glass space-y-3 p-4">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Total</span>
                 <span className="text-2xl font-bold">{mk(total)}</span>
               </div>
+
+              {/* What they actually hand over right now. Left at the
+                  total it is a plain cash sale; lowered below it the
+                  rest is written down as owed against the buyer */}
+              <div className="space-y-2">
+                <Field
+                  label="Paid now (MK)"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  value={paidStr ?? total}
+                  onChange={(e) => setPaidStr(e.target.value)}
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPaidStr(String(total))}
+                    className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-secondary-foreground transition active:scale-95"
+                  >
+                    Full {mk(total)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaidStr("0")}
+                    className="rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-secondary-foreground transition active:scale-95"
+                  >
+                    Pay later
+                  </button>
+                </div>
+                {short && (
+                  <p className="text-sm font-semibold text-red-700">
+                    {mk(owed)} still owed
+                  </p>
+                )}
+              </div>
+
               {user?.role === "owner" && (
                 <p className="text-right text-sm text-muted-foreground">
                   Profit on this sale: {mk(profit)}
                 </p>
               )}
 
-              {/* Loan mode: who is taking the goods. The cash screen has
-                  no buyer form at all — that lives on /sell-loan only */}
-              {loan && (
+              {/* Money short of the total: who is taking the rest? */}
+              {short && (
                 <div className="space-y-2">
                   <p className="text-xs text-muted-foreground">
-                    Who is taking these goods? A quotation is made to send
-                    on WhatsApp.
+                    Who is taking the rest? A quotation is made to send on
+                    WhatsApp.
                   </p>
                   <Field
                     label="First name"
@@ -451,12 +491,15 @@ export default function Sell({ loan = false }: { loan?: boolean }) {
               )}
 
               <BigButton onClick={complete} loading={loading}>
-                {loan ? "Save as loan" : "Complete sale"}
+                {short ? `Save · ${mk(owed)} still owed` : "Complete sale"}
               </BigButton>
             </div>
           )}
         </aside>
       </div>
+
+      {/* Everything recorded today: settle a person when they leave */}
+      <TodaySales refreshKey={saleKey} />
     </div>
   );
 }

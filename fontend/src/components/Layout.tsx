@@ -10,7 +10,6 @@ import {
   Bell,
   Boxes,
   ClipboardCheck,
-  CreditCard,
   FileText,
   HandCoins,
   LayoutDashboard,
@@ -40,8 +39,6 @@ const menu: Group[] = [
     label: "Stock",
     items: [
       { to: "/sell", text: "Sell", icon: ShoppingCart },
-      // Every sale on this screen is a loan: the buyer pays later
-      { to: "/sell-loan", text: "Sell on Loan", icon: CreditCard },
       { to: "/stock-in", text: "Stock In", icon: PackagePlus, ownerOnly: true },
       {
         to: "/stock-take",

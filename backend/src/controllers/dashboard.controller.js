@@ -10,6 +10,7 @@ const { getLowStockThreshold } = require("../utils/settings");
 const {
   openDebtors,
   loanTotalsFor,
+  paymentsFor,
 } = require("../utils/creditStats");
 const {
   OPEN_HOUR,
@@ -51,6 +52,7 @@ exports.getDashboard = async (req, res) => {
       lowThreshold,
       debts,
       loanToday,
+      paymentsToday,
     ] = await Promise.all([
       // Day 0 is today so far, day 1 is yesterday, and so on back 7 days
       Promise.all(
@@ -112,6 +114,8 @@ exports.getDashboard = async (req, res) => {
       // Who still owes money, and the loan half of today's sales
       openDebtors(),
       loanTotalsFor(start, now),
+      // Every payment recorded today, down-payments included
+      paymentsFor(start, now),
     ]);
 
     const t = week[0];
@@ -215,6 +219,12 @@ exports.getDashboard = async (req, res) => {
       open: debts.open,
     };
 
+    // Money that actually arrived today: plain cash sales plus every
+    // payment recorded (down-payments on today's loans and later
+    // payments on older debts alike). This is the drawer count.
+    const received =
+      t.revenue - loanToday.revenue + paymentsToday.paid;
+
     // Attendants: no costs, no profit, no stock value
     if (!owner) {
       return res.json({
@@ -222,6 +232,7 @@ exports.getDashboard = async (req, res) => {
         role: "attendant",
         today: {
           revenue: t.revenue,
+          received,
           pieces: t.recorded,
           sales: batches.length,
         },
@@ -264,9 +275,10 @@ exports.getDashboard = async (req, res) => {
         margin: t.margin,
         pieces: t.recorded,
         sales: batches.length,
-        // Profit with the loans counted, and without them: the cash half
-        // is what already arrived, the loan half is still out there
-        cashRevenue: t.revenue - loanToday.revenue,
+        // Money that arrived in the drawer today (cash sales + payments),
+        // and profit with the loans counted or without them: the cash
+        // half is already in hand, the loan half is still out there
+        received,
         cashProfit: t.profit - loanToday.profit,
         loanRevenue: loanToday.revenue,
         loanProfit: loanToday.profit,

@@ -84,12 +84,13 @@ export default function Debtors() {
             Who still owes money, how much, and for how long.
           </p>
         </div>
-        {/* Everything recorded on that screen is automatically a loan */}
+        {/* Every sale is recorded on the Sell screen: paid in full, part
+            paid, or nothing yet — the rest lands here automatically */}
         <Link
-          to="/sell-loan"
+          to="/sell"
           className="flex h-12 items-center gap-2 rounded-2xl bg-primary px-5 font-semibold text-primary-foreground shadow-md shadow-primary/30 transition active:scale-95"
         >
-          <Plus size={20} /> New loan sale
+          <Plus size={20} /> New sale
         </Link>
       </div>
 

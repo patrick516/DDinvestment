@@ -24,7 +24,7 @@ const daysSince = (date) => {
 // Loans are grouped by phone so one person shows one card with a total.
 exports.list = async (req, res) => {
   try {
-    const open = await CreditSale.find({ status: { $ne: "paid" } }).sort({
+    const open = await CreditSale.find({ status: { $nin: ["paid", "waived"] } }).sort({
       date: 1,
     });
     const byPhone = new Map();
@@ -95,7 +95,7 @@ exports.pay = async (req, res) => {
 
     const open = await CreditSale.find({
       "buyer.phone": phone,
-      status: { $ne: "paid" },
+      status: { $nin: ["paid", "waived"] },
     }).sort({ date: 1 });
     const owed = totalBalance(open);
     if (open.length === 0)
@@ -146,7 +146,7 @@ exports.pay = async (req, res) => {
       }
       // A loan that was fully paid before this attempt stays paid
       await CreditSale.updateMany(
-        { status: { $ne: "paid" }, $expr: { $eq: ["$balance", 0] } },
+        { status: { $nin: ["paid", "waived"] }, $expr: { $eq: ["$balance", 0] } },
         { $set: { status: "paid" } },
       );
       throw err;
@@ -155,7 +155,7 @@ exports.pay = async (req, res) => {
     // What the person still owes across every loan, after this payment
     const stillOpen = await CreditSale.find({
       "buyer.phone": phone,
-      status: { $ne: "paid" },
+      status: { $nin: ["paid", "waived"] },
     }).sort({ date: 1 });
     const balance = totalBalance(stillOpen);
     const settled = balance <= 0.001;
@@ -191,6 +191,76 @@ exports.pay = async (req, res) => {
       receiptUrl: receipt ? receipt.url : "",
       invoiceUrl: invoice ? invoice.url : "",
       whatsappUrl,
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+// POST /api/credit-sales/:id/waive { reason }: the owner crosses out a
+// remaining balance instead of collecting it — the paper note gets
+// crossed out too. The money was never received, so paid and payments
+// stay untouched and waived cash never counts in any total.
+exports.waive = async (req, res) => {
+  try {
+    const sale = await CreditSale.findById(req.params.id);
+    if (!sale)
+      return res
+        .status(404)
+        .json({ success: false, message: "Loan not found" });
+    if (sale.status === "waived")
+      return res.status(400).json({
+        success: false,
+        message: "This loan is already waived",
+      });
+    if (sale.status === "paid" || sale.balance <= 0)
+      return res.status(400).json({
+        success: false,
+        message: "This loan is already settled",
+      });
+
+    const waived = sale.balance;
+    // Only clears a loan that still has a balance right now, so two
+    // people tapping at once cannot clear it twice
+    const updated = await CreditSale.findOneAndUpdate(
+      {
+        _id: sale._id,
+        balance: { $gt: 0 },
+        status: { $nin: ["paid", "waived"] },
+      },
+      {
+        $set: {
+          balance: 0,
+          status: "waived",
+          waivedReason: String(req.body.reason || "")
+            .trim()
+            .slice(0, 200),
+          waivedBy: req.user._id,
+          waivedAt: new Date(),
+        },
+      },
+      { new: true },
+    );
+    if (!updated)
+      return res.status(400).json({
+        success: false,
+        message: "This loan changed. Try again.",
+      });
+
+    // What the person still owes across every other loan of theirs
+    const stillOpen = await CreditSale.find({
+      "buyer.phone": updated.buyer.phone,
+      status: { $nin: ["paid", "waived"] },
+    }).sort({ date: 1 });
+    const balance = totalBalance(stillOpen);
+    res.json({
+      success: true,
+      data: {
+        balance: Math.max(0, balance),
+        settled: balance <= 0.001,
+        name: nameOf(updated.buyer),
+        waived,
+      },
     });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });

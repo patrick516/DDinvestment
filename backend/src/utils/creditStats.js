@@ -5,7 +5,7 @@ const Sale = require("../models/Sale");
 // Everyone who still owes money, biggest debt first. One row per phone,
 // however many loans that person took.
 const openDebtors = async () => {
-  const open = await CreditSale.find({ status: { $ne: "paid" } })
+  const open = await CreditSale.find({ status: { $nin: ["paid", "waived"] } })
     .select("buyer total paid balance date")
     .sort({ date: 1 });
   const byPhone = new Map();

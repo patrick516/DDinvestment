@@ -9,6 +9,7 @@ const shots = require("../utils/shots");
 const recovery = require("../utils/recovery");
 const { normalizePhone, isPhone } = require("../utils/whatsapp");
 const { issueDocument } = require("../utils/issue");
+const { dayStartFor } = require("../utils/shopTime");
 
 // Turn an $inc object into its opposite, so a failure can give everything back
 const invert = (inc) =>
@@ -106,6 +107,20 @@ exports.createSale = async (req, res) => {
         message: "Enter a valid phone number for the buyer",
       });
     buyer = { firstName, lastName, phone };
+  }
+
+  // Optional: how much the customer actually handed over right now.
+  // Absent = the old behaviour (a plain cash sale, or a full loan when a
+  // buyer is given). Anything below the total turns the rest into a debt.
+  const raw = req.body.received;
+  let received = null;
+  if (raw !== undefined && raw !== null && raw !== "") {
+    received = Number(raw);
+    if (!Number.isFinite(received) || received < 0)
+      return res.status(400).json({
+        success: false,
+        message: "Enter how much they paid as zero or more",
+      });
   }
 
   // Everything we changed, kept so a failure can give it all back:
@@ -349,6 +364,24 @@ exports.createSale = async (req, res) => {
     }
 
     // Everything was available: save one sale record per item
+    // The total, priced exactly the way insertMany below prices each line
+    const total = lines.reduce(
+      (s, l) =>
+        s +
+        l.quantity *
+          (l.unit === "shot" ? l.product.shotPrice || 0 : l.product.sellingPrice),
+      0,
+    );
+    // Money short of the total leaves a balance, so the buyer must be
+    // known. Throwing here runs undo(): nothing has been saved yet, so
+    // the shelf goes back exactly as it was.
+    if (received !== null && received > total)
+      throw new Error("Payment cannot be more than the total");
+    if (received !== null && received < total && !buyer)
+      throw new Error(
+        "Enter the buyer's details for the amount still owed",
+      );
+
     const batch = new mongoose.Types.ObjectId();
     const sales = await Sale.insertMany(
       lines.map(({ product, unit, quantity, bottlesOpened, allocations, cogs }) => {
@@ -389,14 +422,14 @@ exports.createSale = async (req, res) => {
       await recovery.settle(product._id);
     }
 
-    const total = sales.reduce((sum, s) => sum + s.total, 0);
-
-    // Goods on loan: save the debt against the buyer. Same stock, same
-    // reports as any sale — only the money arrives later. The quotation
-    // PDF is best-effort (issueDocument returns null instead of throwing),
-    // so a slow upload can never undo goods that already left the shelf.
+    // Goods on loan (or short of the total): save the debt against the
+    // buyer. Same stock, same reports as any sale — the money arrives
+    // later. The quotation PDF is best-effort (issueDocument returns null
+    // instead of throwing), so a slow upload can never undo goods that
+    // already left the shelf. received === total means fully paid: cash.
     let credit = null;
-    if (buyer) {
+    if (buyer && (received === null || received < total)) {
+      const paidNow = received === null ? 0 : received;
       const doc = await CreditSale.create({
         buyer,
         items: lines.map(({ product, unit, quantity }) => {
@@ -413,7 +446,16 @@ exports.createSale = async (req, res) => {
           };
         }),
         total,
-        balance: total,
+        paid: paidNow,
+        balance: total - paidNow,
+        // Money already in hand makes the account partial from the start
+        status: paidNow > 0 ? "partial" : "unpaid",
+        // The down payment joins the payment history, so paid always
+        // equals the sum of payments and "money received" maths work
+        payments:
+          paidNow > 0
+            ? [{ amount: paidNow, receivedBy: req.user._id }]
+            : [],
         batch,
         soldBy: req.user._id,
       });
@@ -436,6 +478,74 @@ exports.createSale = async (req, res) => {
     // Something failed after the retries: give back the pool, then the
     // batches, then the stock (an empty list here is already undone)
     await undo();
+    res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+// GET /api/sales/today: every checkout recorded so far today, newest
+// first, with what was received and what is still owed. The shopkeeper
+// opens this when a person leaves and takes the final payment against
+// the total that was written down earlier.
+exports.today = async (req, res) => {
+  try {
+    const start = dayStartFor(new Date());
+    const rows = await Sale.find({ date: { $gte: start } })
+      .select("batch date total quantity product unit soldBy")
+      .populate("product", "name size")
+      .populate("soldBy", "firstName")
+      .sort({ date: -1 })
+      .limit(600);
+
+    const batchIds = [...new Set(rows.map((r) => String(r.batch)))];
+    const credits = batchIds.length
+      ? await CreditSale.find({ batch: { $in: batchIds } })
+      : [];
+    const creditByBatch = new Map(credits.map((c) => [String(c.batch), c]));
+
+    // One entry per checkout, newest first. A cash sale has no credit
+    // record: the whole total arrived. A loan carries its paid/balance.
+    const out = [];
+    const index = new Map();
+    for (const r of rows) {
+      const id = String(r.batch);
+      let entry = index.get(id);
+      if (!entry) {
+        const credit = creditByBatch.get(id);
+        entry = {
+          id,
+          time: r.date,
+          soldBy: r.soldBy ? r.soldBy.firstName : "",
+          total: 0,
+          paid: credit ? credit.paid : 0,
+          balance: credit ? credit.balance : 0,
+          status: credit ? credit.status : "cash",
+          buyer: credit
+            ? {
+                firstName: credit.buyer.firstName,
+                lastName: credit.buyer.lastName || "",
+                phone: credit.buyer.phone,
+              }
+            : null,
+          items: [],
+        };
+        index.set(id, entry);
+        out.push(entry);
+      }
+      entry.total += r.total;
+      entry.items.push({
+        name: r.product
+          ? `${r.product.name} ${r.product.size}`.trim()
+          : "Removed item",
+        qty: r.quantity,
+        unit: r.unit,
+      });
+      // The lines are newest first: keep the checkout's real start time
+      entry.time = r.date;
+    }
+    for (const e of out) if (e.status === "cash") e.paid = e.total;
+
+    res.json({ success: true, data: out.slice(0, 30) });
+  } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }
 };
