@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { money } from "@/lib/format";
+import { money, typeMoney, typedAmount } from "@/lib/format";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
 
@@ -36,6 +36,29 @@ const whoOf = (row: RecordedSale) =>
       row.buyer.phone
     : "Cash sale";
 
+// Three views of the same list. "Owes" is the working default: whoever
+// still owes (fully or partially) is right there. Settling a person
+// drops their rows out of it immediately — the "Paid" filter keeps the
+// day's history one tap away.
+type Filter = "owes" | "partial" | "paid";
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "owes", label: "Owes" },
+  { id: "partial", label: "Partially paid" },
+  { id: "paid", label: "Paid" },
+];
+const match = (r: RecordedSale, f: Filter) =>
+  f === "owes"
+    ? r.balance > 0
+    : f === "partial"
+      ? r.status === "partial" && r.balance > 0
+      : r.balance === 0;
+const emptyWord = (f: Filter) =>
+  f === "owes"
+    ? "Nobody owes anything right now."
+    : f === "partial"
+      ? "No partially paid sales."
+      : "Nothing settled yet today.";
+
 // Everything recorded today, newest first. The shopkeeper opens this
 // when a person leaves and takes the final payment against the total
 // that was written down earlier: the system works out the balance.
@@ -50,6 +73,8 @@ export default function TodaySales({
 }) {
   const [rows, setRows] = useState<RecordedSale[] | null>(null);
   const [error, setError] = useState("");
+  // Which slice of the list is showing: whoever owes is the default
+  const [filter, setFilter] = useState<Filter>("owes");
   // Whose payment form is open, and the amount typed into it
   const [payFor, setPayFor] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
@@ -83,7 +108,10 @@ export default function TodaySales({
         data: { balance: number; settled: boolean; name: string };
       }>("/credit-sales/payments", {
         method: "POST",
-        body: JSON.stringify({ phone: row.buyer.phone, amount: Number(amount) }),
+        body: JSON.stringify({
+          phone: row.buyer.phone,
+          amount: typedAmount(amount),
+        }),
       });
       setNote(
         r.data.settled
@@ -101,6 +129,9 @@ export default function TodaySales({
     }
   };
 
+  // What the filter is showing right now
+  const visible = (rows ?? []).filter((r) => match(r, filter));
+
   return (
     <section className="glass space-y-3 p-4">
       <div className="flex items-center justify-between gap-3">
@@ -114,6 +145,30 @@ export default function TodaySales({
         <span className="shrink-0 text-sm text-muted-foreground">
           {rows ? `${rows.length} ${rows.length === 1 ? "sale" : "sales"}` : ""}
         </span>
+      </div>
+
+      {/* Owes first: whoever still owes (fully or partially) is here.
+          Settled rows drop out of it the moment the balance hits zero */}
+      <div className="flex flex-wrap gap-2">
+        {FILTERS.map((f) => {
+          const count = rows ? rows.filter((r) => match(r, f.id)).length : null;
+          const active = filter === f.id;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className={`rounded-full px-3 py-1.5 text-sm font-semibold transition active:scale-95 ${
+                active
+                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
+                  : "bg-secondary text-secondary-foreground"
+              }`}
+            >
+              {f.label}
+              {count !== null && ` (${count})`}
+            </button>
+          );
+        })}
       </div>
 
       {error && (
@@ -136,10 +191,13 @@ export default function TodaySales({
           Nothing recorded yet today.
         </p>
       )}
+      {rows && rows.length > 0 && visible.length === 0 && (
+        <p className="text-sm text-muted-foreground">{emptyWord(filter)}</p>
+      )}
 
-      {rows && rows.length > 0 && (
+      {rows && visible.length > 0 && (
         <ul className="space-y-2">
-          {rows.map((row) => {
+          {visible.map((row) => {
             const open = row.balance > 0;
             const paying = payFor === row.id;
             return (
@@ -199,11 +257,12 @@ export default function TodaySales({
                   <div className="mt-2 space-y-2">
                     <Field
                       label="Amount received"
-                      type="number"
+                      type="text"
                       inputMode="numeric"
-                      min="1"
                       value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
+                      onChange={(e) =>
+                        setAmount(typeMoney(e.target.value, row.balance))
+                      }
                       placeholder={`Up to ${money(row.balance)}`}
                       autoFocus
                     />
@@ -219,7 +278,7 @@ export default function TodaySales({
                       </BigButton>
                       <BigButton
                         loading={busy}
-                        disabled={!Number(amount)}
+                        disabled={!typedAmount(amount)}
                         onClick={() => pay(row)}
                       >
                         Save payment

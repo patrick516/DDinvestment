@@ -8,7 +8,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { money } from "@/lib/format";
+import { money, typeMoney, typedAmount } from "@/lib/format";
 import { sendPdfOnWhatsApp } from "@/lib/waShare";
 import type { Debtor, LayoutContext, PaymentResult } from "@/types";
 import BigButton from "@/components/BigButton";
@@ -71,7 +71,7 @@ export default function Debtors() {
     try {
       const r = await api<PaymentResult>("/credit-sales/payments", {
         method: "POST",
-        body: JSON.stringify({ phone, amount: Number(amount) }),
+        body: JSON.stringify({ phone, amount: typedAmount(amount) }),
       });
       setResult({ ...r, phone });
       setAmount("");
@@ -235,11 +235,12 @@ export default function Debtors() {
                     <div className="space-y-2">
                       <Field
                         label="Amount received"
-                        type="number"
+                        type="text"
                         inputMode="numeric"
-                        min="1"
                         value={amount}
-                        onChange={(e) => setAmount(e.target.value)}
+                        onChange={(e) =>
+                          setAmount(typeMoney(e.target.value, p.totalOwed))
+                        }
                         placeholder={`Up to ${money(p.totalOwed)}`}
                         autoFocus
                       />
@@ -256,7 +257,7 @@ export default function Debtors() {
                         <BigButton
                           loading={busy}
                           onClick={() => pay(p.phone)}
-                          disabled={!Number(amount)}
+                          disabled={!typedAmount(amount)}
                         >
                           Save payment
                         </BigButton>
