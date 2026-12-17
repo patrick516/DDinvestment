@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ChevronDown,
   ChevronUp,
   MessageCircle,
+  Plus,
   UserRound,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -74,11 +76,20 @@ export default function Debtors() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold">Owed</h1>
-        <p className="text-sm text-muted-foreground">
-          Who still owes money, how much, and for how long.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Owed</h1>
+          <p className="text-sm text-muted-foreground">
+            Who still owes money, how much, and for how long.
+          </p>
+        </div>
+        {/* Everything recorded on that screen is automatically a loan */}
+        <Link
+          to="/sell-loan"
+          className="flex h-12 items-center gap-2 rounded-2xl bg-primary px-5 font-semibold text-primary-foreground shadow-md shadow-primary/30 transition active:scale-95"
+        >
+          <Plus size={20} /> New loan sale
+        </Link>
       </div>
 
       {error && (

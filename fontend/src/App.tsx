@@ -53,6 +53,8 @@ export default function App() {
           <Route path="/low-stock" element={<LowStock />} />
           <Route path="/products" element={<Products />} />
           <Route path="/sell" element={<Sell />} />
+          {/* Every sale here is automatically a loan: the buyer pays later */}
+          <Route path="/sell-loan" element={<Sell loan />} />
           {/* Who owes money: both roles record payments and send reminders */}
           <Route path="/debtors" element={<Debtors />} />
           <Route

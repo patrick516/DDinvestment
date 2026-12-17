@@ -45,7 +45,10 @@ const lineCost = (l: Line) =>
 const capOf = (l: Line) =>
   l.unit === "shot" ? shotCap(l.product) : l.product.currentStock;
 
-export default function Sell() {
+// The same screen sells for cash on /sell and on loan on /sell-loan.
+// In loan mode every sale records the buyer and is a loan: nothing here
+// ever mixes the two, so the cash screen stays exactly as it always was.
+export default function Sell({ loan = false }: { loan?: boolean }) {
   const { user } = useOutletContext<LayoutContext>();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -54,10 +57,9 @@ export default function Sell() {
   const [error, setError] = useState("");
   // The total of the sale that was just completed
   const [doneTotal, setDoneTotal] = useState<number | null>(null);
-  // Set when goods went on loan: the quotation link to send on WhatsApp
+  // Loan mode only: the quotation link to send on WhatsApp
   const [doneCredit, setDoneCredit] = useState<SaleCredit | null>(null);
-  // "cash" = paid now, "loan" = goods taken, pay later
-  const [mode, setMode] = useState<"cash" | "loan">("cash");
+  // Loan mode only: who is taking the goods
   const [buyer, setBuyer] = useState({
     firstName: "",
     lastName: "",
@@ -150,32 +152,44 @@ export default function Sell() {
   const complete = async () => {
     setError("");
     // On loan: the buyer's details are part of the sale
-    if (mode === "loan" && !buyer.firstName.trim()) {
+    if (loan && !buyer.firstName.trim()) {
       setError("Enter the buyer's first name");
       return;
     }
-    if (mode === "loan" && buyer.phone.replace(/\D/g, "").length < 7) {
+    if (loan && buyer.phone.replace(/\D/g, "").length < 7) {
       setError("Enter a valid phone number for the buyer");
       return;
     }
     setLoading(true);
     try {
-      const body: Record<string, unknown> = {
-        items: lines.map((l) => ({
-          productId: l.product._id,
-          quantity: l.qty,
-          unit: l.unit,
-        })),
-      };
-      if (mode === "loan") body.buyer = buyer;
-      const r = await api<{ credit?: SaleCredit }>("/sales", {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-      setDoneTotal(total);
-      setDoneCredit(r.credit ?? null);
-      if (mode === "loan")
+      if (loan) {
+        const r = await api<{ credit?: SaleCredit }>("/sales", {
+          method: "POST",
+          body: JSON.stringify({
+            items: lines.map((l) => ({
+              productId: l.product._id,
+              quantity: l.qty,
+              unit: l.unit,
+            })),
+            buyer,
+          }),
+        });
+        setDoneCredit(r.credit ?? null);
         setBuyer({ firstName: "", lastName: "", phone: "" });
+      } else {
+        // Cash: the plain sale, exactly as it has always worked
+        await api("/sales", {
+          method: "POST",
+          body: JSON.stringify({
+            items: lines.map((l) => ({
+              productId: l.product._id,
+              quantity: l.qty,
+              unit: l.unit,
+            })),
+          }),
+        });
+      }
+      setDoneTotal(total);
       setLines([]);
       // Stock changed, so get the fresh numbers
       load();
@@ -189,10 +203,13 @@ export default function Sell() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold">Sell</h1>
+        <h1 className="text-2xl font-bold">
+          {loan ? "Sell on loan" : "Sell"}
+        </h1>
         <p className="text-sm text-muted-foreground">
-          Tap an item or use Scan. Each starts at 1. Items sold by shots
-          start in shots.
+          {loan
+            ? "Everything recorded here is a loan: the buyer pays later. Tap an item to add it."
+            : "Tap an item or use Scan. Each starts at 1. Items sold by shots start in shots."}
         </p>
       </div>
 
@@ -229,7 +246,7 @@ export default function Sell() {
       {doneCredit && (
         <div className="space-y-2 rounded-xl bg-emerald-100 p-3">
           <p className="font-medium text-emerald-800">
-            Goods on loan saved. Total {mk(doneTotal ?? 0)}.
+            Loan saved. Total {mk(doneTotal ?? 0)} owed.
           </p>
           {doneCredit.whatsappUrl && (
             <a
@@ -388,35 +405,13 @@ export default function Sell() {
                 </p>
               )}
 
-              {/* Cash now, or goods on loan with the buyer's details */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => setMode("cash")}
-                  className={`rounded-xl py-3 text-sm font-semibold transition ${
-                    mode === "cash"
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-secondary text-muted-foreground"
-                  }`}
-                >
-                  Cash
-                </button>
-                <button
-                  onClick={() => setMode("loan")}
-                  className={`rounded-xl py-3 text-sm font-semibold transition ${
-                    mode === "loan"
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-secondary text-muted-foreground"
-                  }`}
-                >
-                  Pay later
-                </button>
-              </div>
-
-              {mode === "loan" && (
+              {/* Loan mode: who is taking the goods. The cash screen has
+                  no buyer form at all — that lives on /sell-loan only */}
+              {loan && (
                 <div className="space-y-2">
                   <p className="text-xs text-muted-foreground">
-                    Goods taken on loan: record who is taking them. A
-                    quotation is made to send on WhatsApp.
+                    Who is taking these goods? A quotation is made to send
+                    on WhatsApp.
                   </p>
                   <Field
                     label="First name"
@@ -451,7 +446,7 @@ export default function Sell() {
               )}
 
               <BigButton onClick={complete} loading={loading}>
-                {mode === "loan" ? "Save as loan" : "Complete sale"}
+                {loan ? "Save as loan" : "Complete sale"}
               </BigButton>
             </div>
           )}
