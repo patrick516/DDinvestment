@@ -9,6 +9,25 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
+      // The app shell must never go stale on a phone: the page itself
+      // always comes from the network when online (falling back to the
+      // last copy when offline), so opening the app always shows the
+      // latest version — no manual refresh, no uninstalling.
+      workbox: {
+        globPatterns: ["**/*.{js,css,ico,png,svg,woff2}"],
+        navigateFallback: null,
+        runtimeCaching: [
+          {
+            urlPattern: ({ request }) => request.mode === "navigate",
+            handler: "NetworkFirst",
+            options: {
+              cacheName: "pages",
+              networkTimeoutSeconds: 4,
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
+      },
       includeAssets: [
         "icon.svg",
         "favicon.ico",
