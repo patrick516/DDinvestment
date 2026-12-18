@@ -3,6 +3,7 @@ import { api } from "@/lib/api";
 import { money, typeMoney, typedAmount } from "@/lib/format";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
+import Modal from "@/components/Modal";
 
 // One checkout recorded today: what was taken, what arrived, what is left
 type SoldItem = { name: string; qty: number; unit: "bottle" | "shot" };
@@ -131,6 +132,8 @@ export default function TodaySales({
 
   // What the filter is showing right now
   const visible = (rows ?? []).filter((r) => match(r, filter));
+  // Whose payment dialog is open right now
+  const payRow = (rows ?? []).find((r) => r.id === payFor) ?? null;
 
   return (
     <section className="glass space-y-3 p-4">
@@ -199,7 +202,6 @@ export default function TodaySales({
         <ul className="space-y-2">
           {visible.map((row) => {
             const open = row.balance > 0;
-            const paying = payFor === row.id;
             return (
               <li
                 key={row.id}
@@ -239,8 +241,9 @@ export default function TodaySales({
                   </div>
                 </div>
 
-                {/* Nothing owed: nothing to do. Something owed: take it */}
-                {open && row.buyer && !paying && (
+                {/* Nothing owed: nothing to do. Something owed: take it
+                    in a dialog — the list itself never stretches */}
+                {open && row.buyer && (
                   <div className="mt-2 flex justify-end">
                     <button
                       onClick={() => {
@@ -253,43 +256,60 @@ export default function TodaySales({
                     </button>
                   </div>
                 )}
-                {open && row.buyer && paying && (
-                  <div className="mt-2 space-y-2">
-                    <Field
-                      label="Amount received"
-                      type="text"
-                      inputMode="numeric"
-                      value={amount}
-                      onChange={(e) =>
-                        setAmount(typeMoney(e.target.value, row.balance))
-                      }
-                      placeholder={`Up to ${money(row.balance)}`}
-                      autoFocus
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <BigButton
-                        variant="soft"
-                        onClick={() => {
-                          setPayFor(null);
-                          setAmount("");
-                        }}
-                      >
-                        Cancel
-                      </BigButton>
-                      <BigButton
-                        loading={busy}
-                        disabled={!typedAmount(amount)}
-                        onClick={() => pay(row)}
-                      >
-                        Save payment
-                      </BigButton>
-                    </div>
-                  </div>
-                )}
               </li>
             );
           })}
         </ul>
+      )}
+
+      {/* Taking money for one row: a dialog over the list */}
+      {payRow && payRow.buyer && (
+        <Modal
+          open
+          onClose={() => {
+            setPayFor(null);
+            setAmount("");
+          }}
+          title={`Record payment · ${whoOf(payRow)}`}
+          footer={
+            <div className="grid grid-cols-2 gap-2">
+              <BigButton
+                variant="soft"
+                onClick={() => {
+                  setPayFor(null);
+                  setAmount("");
+                }}
+              >
+                Cancel
+              </BigButton>
+              <BigButton
+                loading={busy}
+                disabled={!typedAmount(amount)}
+                onClick={() => pay(payRow)}
+              >
+                Save payment
+              </BigButton>
+            </div>
+          }
+        >
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              {whoOf(payRow)} owes {money(payRow.balance)} — type what
+              they hand over. Anything left stays on their tab.
+            </p>
+            <Field
+              label="Amount received"
+              type="text"
+              inputMode="numeric"
+              value={amount}
+              onChange={(e) =>
+                setAmount(typeMoney(e.target.value, payRow.balance))
+              }
+              placeholder={`Up to ${money(payRow.balance)}`}
+              autoFocus
+            />
+          </div>
+        </Modal>
       )}
     </section>
   );
