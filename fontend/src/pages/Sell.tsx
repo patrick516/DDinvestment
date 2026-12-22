@@ -4,23 +4,11 @@ import {
   useOutletContext,
   useSearchParams,
 } from "react-router-dom";
-import {
-  Banknote,
-  ChevronDown,
-  Minus,
-  Plus,
-  ShoppingCart,
-  Trash2,
-} from "lucide-react";
+import { ChevronDown, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
-import { prettyPhone, unitCost } from "@/lib/format";
-import type {
-  KnownPerson,
-  LayoutContext,
-  Product,
-} from "@/types";
+import { unitCost } from "@/lib/format";
+import type { LayoutContext, Product } from "@/types";
 import BigButton from "@/components/BigButton";
-import Field from "@/components/Field";
 import ProductSelect from "@/components/ProductSelect";
 import Thumb from "@/components/Thumb";
 import TodaySales from "@/components/TodaySales";
@@ -50,20 +38,9 @@ const lineCost = (l: Line) =>
 const capOf = (l: Line) =>
   l.unit === "shot" ? shotCap(l.product) : l.product.currentStock;
 
-// The last 9 digits of a phone, so "0991..." matches "265991..."
-const last9 = (s: string) => s.replace(/\D/g, "").slice(-9);
-
-const emptyBuyer = { name: "", phone: "" };
-// A chip's person: their name only when one happens to be known
-const personName = (k: { firstName: string; lastName: string }) =>
-  [k.firstName, k.lastName].filter(Boolean).join(" ");
-
-// One screen for every sale. Recording is only writing down what was
-// taken and to whom — no money questions here. Cash is the default for
-// walk-ins; for drinkers the phone number is the identity (tap their
-// number, it stays selected; the name is optional decoration). Money is
-// entered whenever it actually comes, from the list below or the Owed
-// page: whatever is not paid stays a debt.
+// One screen for every sale: tap what they take, Record, done. No names,
+// no who-owes-what — the shop simply sells. The list below is the day's
+// record of what went out.
 export default function Sell() {
   const { user } = useOutletContext<LayoutContext>();
   const [params, setParams] = useSearchParams();
@@ -71,18 +48,8 @@ export default function Sell() {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState("");
-  // The last recorded sale: its total, and who it was recorded for
-  // (null = a cash sale)
+  // The total of the sale that was just recorded
   const [doneTotal, setDoneTotal] = useState<number | null>(null);
-  const [doneName, setDoneName] = useState<string | null>(null);
-  // "Recording for": cash (the default) or one person's tab
-  const [who, setWho] = useState<"cash" | "person">("cash");
-  // The selected person: number first, name only if it was written down
-  const [buyer, setBuyer] = useState({ ...emptyBuyer });
-  // True while the "New person" fields are open under the chips
-  const [addingNew, setAddingNew] = useState(false);
-  // Everyone who ever had a tab: one tap selects them again
-  const [known, setKnown] = useState<KnownPerson[] | null>(null);
   const [loading, setLoading] = useState(false);
   // Bumped after every sale so the list below shows it straight away
   const [saleKey, setSaleKey] = useState(0);
@@ -96,41 +63,13 @@ export default function Sell() {
         setError(err instanceof Error ? err.message : "Something went wrong"),
       );
 
-  // The name chips: everyone who ever had a tab, most recent first
-  const loadKnown = () =>
-    api<{ known: KnownPerson[] }>("/credit-sales")
-      .then((r) => setKnown(r.known ?? []))
-      .catch(() => setKnown((k) => k ?? []));
-
   useEffect(() => {
     load();
-    loadKnown();
   }, []);
-
-  // Pick who this sale is recorded for
-  const pickCash = () => {
-    setWho("cash");
-    setBuyer({ ...emptyBuyer });
-    setAddingNew(false);
-    setError("");
-  };
-  const pickPerson = (k: KnownPerson) => {
-    setWho("person");
-    setAddingNew(false);
-    setBuyer({ name: personName(k), phone: k.phone });
-    setError("");
-  };
-  const pickNew = () => {
-    setWho("person");
-    setAddingNew(true);
-    setBuyer({ ...emptyBuyer });
-    setError("");
-  };
 
   // Add one piece of an item to the basket, in the unit it sells in
   const add = (p: Product) => {
     setDoneTotal(null);
-    setDoneName(null);
     setError("");
     const unit: Unit = p.sellByShots ? "shot" : "bottle";
     if ((unit === "shot" ? shotCap(p) : p.currentStock) < 1)
@@ -198,16 +137,10 @@ export default function Sell() {
 
   const complete = async () => {
     setError("");
-    // A person's tab is found by their number — it is required. The name
-    // is optional; payments and WhatsApp fall back to the phone.
-    if (who === "person" && last9(buyer.phone).length < 7) {
-      setError("Enter their phone number");
-      return;
-    }
     setLoading(true);
     try {
-      // Writing it down only: no money is asked for here. A person's
-      // sale lands as an open debt by itself; cash is simply paid.
+      // Just write down what went out. No buyer, no money questions —
+      // the sale is a sale.
       await api("/sales", {
         method: "POST",
         body: JSON.stringify({
@@ -216,22 +149,10 @@ export default function Sell() {
             quantity: l.qty,
             unit: l.unit,
           })),
-          ...(who === "person"
-            ? { buyer: { firstName: buyer.name.trim(), phone: buyer.phone } }
-            : {}),
         }),
       });
       setDoneTotal(total);
-      setDoneName(
-        who === "person" ? buyer.name.trim() || prettyPhone(buyer.phone) : null,
-      );
       setLines([]);
-      // The person stays selected for their next round; a fresh number
-      // joins the chips straight away
-      if (who === "person") {
-        setAddingNew(false);
-        loadKnown();
-      }
       setSaleKey((k) => k + 1);
       // Back to the top: the confirmation waits there
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -244,105 +165,17 @@ export default function Sell() {
     }
   };
 
-  // The selected person's tab is fully settled: back to the cash default
-  const onSettled = (phone: string) => {
-    if (who === "person" && last9(buyer.phone) === last9(phone)) pickCash();
-  };
-
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold">Sell</h1>
         <p className="text-sm text-muted-foreground">
-          Tap what they take, then Record. Walk-ins record as cash. For
-          drinkers tap their number up top — the number is what matters,
-          the name is optional. Money is entered whenever it comes, from
-          the list below or Owed.
+          Tap what they take, then Record. That's it — no names, no money
+          questions.
         </p>
       </div>
 
-      {/* Who this sale is written down for. Cash is the default; a
-          drinker's number stays selected for their whole session */}
-      <div className="glass space-y-2 p-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Recording for
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={pickCash}
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold transition active:scale-95 ${
-              who === "cash"
-                ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
-                : "bg-secondary text-secondary-foreground"
-            }`}
-          >
-            <Banknote size={15} /> Cash sale
-          </button>
-          {known?.map((k) => {
-            const active =
-              who === "person" &&
-              !addingNew &&
-              last9(buyer.phone) === last9(k.phone);
-            const label = personName(k);
-            return (
-              <button
-                key={k.phone}
-                type="button"
-                onClick={() => pickPerson(k)}
-                className={`rounded-full px-3 py-1.5 text-sm font-semibold transition active:scale-95 ${
-                  active
-                    ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
-                    : "bg-secondary text-secondary-foreground"
-                }`}
-              >
-                {prettyPhone(k.phone)}
-                {label && (
-                  <span className="font-normal opacity-70"> · {label}</span>
-                )}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={pickNew}
-            className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-semibold transition active:scale-95 ${
-              who === "person" && addingNew
-                ? "bg-primary text-primary-foreground shadow-md shadow-primary/30"
-                : "bg-secondary text-secondary-foreground"
-            }`}
-          >
-            <Plus size={15} /> New
-          </button>
-        </div>
-      </div>
-
-      {/* Typing a number in for the first time. Phone first and required,
-          one optional name field — never a name for every walk-in */}
-      {who === "person" && addingNew && (
-        <div className="glass space-y-2 p-4">
-          <p className="text-sm font-semibold">New number</p>
-          <Field
-            label="Phone"
-            type="tel"
-            inputMode="tel"
-            value={buyer.phone}
-            onChange={(e) => setBuyer({ ...buyer, phone: e.target.value })}
-            placeholder="e.g. 0991 234 567"
-            autoComplete="off"
-            autoFocus
-          />
-          <Field
-            label="Name (optional)"
-            value={buyer.name}
-            onChange={(e) => setBuyer({ ...buyer, name: e.target.value })}
-            placeholder="Only if you know it"
-            autoComplete="off"
-          />
-        </div>
-      )}
-
-      {/* Phone only: a strip that stays at the top and jumps to the basket */}
+      {/* A strip that stays at the top and jumps to the basket */}
       {lines.length > 0 && (
         <button
           onClick={() =>
@@ -369,9 +202,7 @@ export default function Sell() {
       )}
       {doneTotal !== null && (
         <p className="rounded-xl bg-emerald-100 p-3 font-medium text-emerald-800">
-          {doneName
-            ? `Recorded for ${doneName} · ${mk(doneTotal)}`
-            : `Recorded · ${mk(doneTotal)} cash`}
+          Recorded · {mk(doneTotal)}
         </p>
       )}
 
@@ -510,20 +341,16 @@ export default function Sell() {
                 </p>
               )}
 
-              {/* Writing it down: no money is asked for here. Whatever
-                  is not paid later stays on that person's debt */}
               <BigButton onClick={complete} loading={loading}>
-                {who === "person"
-                  ? `Record for ${buyer.name.trim() || (buyer.phone ? prettyPhone(buyer.phone) : "new number")} · ${mk(total)}`
-                  : `Record sale · ${mk(total)}`}
+                Record sale · {mk(total)}
               </BigButton>
             </div>
           )}
         </aside>
       </div>
 
-      {/* Everything recorded today: settle a person when they leave */}
-      <TodaySales refreshKey={saleKey} onSettled={onSettled} />
+      {/* Everything recorded today */}
+      <TodaySales refreshKey={saleKey} />
     </div>
   );
 }

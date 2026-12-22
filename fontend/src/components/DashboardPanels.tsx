@@ -1,5 +1,5 @@
 import { Link, useOutletContext } from "react-router-dom";
-import { money, prettyPhone } from "@/lib/format";
+import { money } from "@/lib/format";
 import type { DashBest, DashShotSale, Dashboard, LayoutContext } from "@/types";
 import MiniStat from "@/components/MiniStat";
 import Thumb from "@/components/Thumb";
@@ -11,10 +11,6 @@ const time = (iso: string) =>
     minute: "2-digit",
     hour12: true,
   });
-
-// Whose sale it was: the name when one exists, the number always
-const whoOf = (b: { firstName: string; lastName: string; phone: string }) =>
-  [b.firstName, b.lastName].filter(Boolean).join(" ") || prettyPhone(b.phone);
 
 // The items customers bought most today, each with a gold bar
 export function MostSold({ rows }: { rows: DashBest[] }) {
@@ -122,8 +118,8 @@ export function ShotSales({ rows }: { rows: DashShotSale[] }) {
   );
 }
 
-// The latest checkouts, with who made them and how the money stands:
-// cash, still owing, settled or crossed out. Owners only
+// The latest checkouts: what went out, when, and who rang it up.
+// Owners only
 export function RecentSales({
   rows,
 }: {
@@ -147,26 +143,9 @@ export function RecentSales({
             <p className="text-xs text-muted-foreground">
               {time(r.time)}
               {r.by ? ` · ${r.by}` : ""}
-              {r.buyer ? ` · ${whoOf(r.buyer)}` : ""}
             </p>
           </div>
-          <div className="shrink-0 text-right">
-            <p className="font-bold">{money(r.total)}</p>
-            {r.status === "cash" && (
-              <p className="text-xs text-emerald-700">paid</p>
-            )}
-            {r.status === "paid" && (
-              <p className="text-xs text-emerald-700">settled</p>
-            )}
-            {r.status === "waived" && (
-              <p className="text-xs text-muted-foreground">waived</p>
-            )}
-            {r.balance > 0 && (
-              <p className="text-xs font-semibold text-red-700">
-                {money(r.balance)} owing
-              </p>
-            )}
-          </div>
+          <p className="shrink-0 font-bold">{money(r.total)}</p>
         </div>
       ))}
     </section>

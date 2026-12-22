@@ -22,7 +22,6 @@ import {
 import MorningBrief from "@/components/MorningBrief";
 import TodayCard from "@/components/TodayCard";
 import InstallApp from "@/components/InstallApp";
-import LoansPanel from "@/components/LoansPanel";
 import SalesBySeller from "@/components/SalesBySeller";
 
 // The quick buttons. ownerOnly ones are hidden from attendants
@@ -147,9 +146,6 @@ export default function Home() {
       )}
 
       {d && <TodayCard d={d} />}
-
-      {/* Who still owes money, and profit with the loans counted or not */}
-      {d && <LoansPanel d={d} />}
 
       {/* Compact quick buttons: one row, so the numbers stay near the top */}
       <section
