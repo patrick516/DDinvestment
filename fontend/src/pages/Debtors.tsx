@@ -13,7 +13,6 @@ import { sendPdfOnWhatsApp } from "@/lib/waShare";
 import type { Debtor, LayoutContext, PaymentResult } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
-import Modal from "@/components/Modal";
 
 // "3 days ago" / "1 day ago" / "today"
 const ago = (days: number) =>
@@ -35,14 +34,11 @@ export default function Debtors() {
   const [people, setPeople] = useState<Debtor[] | null>(null);
   const [totals, setTotals] = useState({ owed: 0, people: 0 });
   const [error, setError] = useState("");
-  // Whose payment dialog is open, whose loans are expanded, and which
+  // Whose payment form is open, whose loans are expanded, and which
   // balance is waiting to be crossed out
   const [payFor, setPayFor] = useState<string | null>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
-  const [waiveFor, setWaiveFor] = useState<{
-    id: string;
-    balance: number;
-  } | null>(null);
+  const [waiveFor, setWaiveFor] = useState<string | null>(null);
   const [waiveReason, setWaiveReason] = useState("");
   const [waiveBusy, setWaiveBusy] = useState(false);
   const [amount, setAmount] = useState("");
@@ -166,6 +162,7 @@ export default function Debtors() {
 
           <section className="space-y-3">
             {people.map((p) => {
+              const paying = payFor === p.phone;
               const expanded = openFor === p.phone;
               const res = result?.phone === p.phone ? result : null;
               const label = personLabel(p);
@@ -234,77 +231,58 @@ export default function Debtors() {
                     </div>
                   )}
 
-                  {/* Record payment opens a dialog; the card itself stays
-                      as it was */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <BigButton
-                      variant="soft"
-                      onClick={() => {
-                        setPayFor(p.phone);
-                        setResult(null);
-                      }}
-                    >
-                      Record payment
-                    </BigButton>
-                    <a
-                      href={p.reminderUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] text-lg font-semibold text-white transition active:scale-95"
-                    >
-                      <MessageCircle size={20} /> Remind
-                    </a>
-                  </div>
-
-                  {/* Taking money for this person: a dialog over the page */}
-                  {payFor === p.phone && (
-                    <Modal
-                      open
-                      onClose={() => {
-                        setPayFor(null);
-                        setAmount("");
-                      }}
-                      title={`Record payment · ${label || p.phone}`}
-                      footer={
-                        <div className="grid grid-cols-2 gap-2">
-                          <BigButton
-                            variant="soft"
-                            onClick={() => {
-                              setPayFor(null);
-                              setAmount("");
-                            }}
-                          >
-                            Cancel
-                          </BigButton>
-                          <BigButton
-                            loading={busy}
-                            onClick={() => pay(p.phone)}
-                            disabled={!typedAmount(amount)}
-                          >
-                            Save payment
-                          </BigButton>
-                        </div>
-                      }
-                    >
-                      <div className="space-y-2">
-                        <p className="text-sm text-muted-foreground">
-                          {label || p.phone} owes {money(p.totalOwed)} — type
-                          what they hand over. Anything left stays on their
-                          tab.
-                        </p>
-                        <Field
-                          label="Amount received"
-                          type="text"
-                          inputMode="numeric"
-                          value={amount}
-                          onChange={(e) =>
-                            setAmount(typeMoney(e.target.value, p.totalOwed))
-                          }
-                          placeholder={`Up to ${money(p.totalOwed)}`}
-                          autoFocus
-                        />
+                  {paying ? (
+                    <div className="space-y-2">
+                      <Field
+                        label="Amount received"
+                        type="text"
+                        inputMode="numeric"
+                        value={amount}
+                        onChange={(e) =>
+                          setAmount(typeMoney(e.target.value, p.totalOwed))
+                        }
+                        placeholder={`Up to ${money(p.totalOwed)}`}
+                        autoFocus
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <BigButton
+                          variant="soft"
+                          onClick={() => {
+                            setPayFor(null);
+                            setAmount("");
+                          }}
+                        >
+                          Cancel
+                        </BigButton>
+                        <BigButton
+                          loading={busy}
+                          onClick={() => pay(p.phone)}
+                          disabled={!typedAmount(amount)}
+                        >
+                          Save payment
+                        </BigButton>
                       </div>
-                    </Modal>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <BigButton
+                        variant="soft"
+                        onClick={() => {
+                          setPayFor(p.phone);
+                          setResult(null);
+                        }}
+                      >
+                        Record payment
+                      </BigButton>
+                      <a
+                        href={p.reminderUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] text-lg font-semibold text-white transition active:scale-95"
+                      >
+                        <MessageCircle size={20} /> Remind
+                      </a>
+                    </div>
                   )}
 
                   {/* Every open loan of this person, oldest first */}
@@ -335,14 +313,11 @@ export default function Debtors() {
                           </div>
 
                           {/* Owner only: stop chasing what will not come */}
-                          {owner && l.balance > 0 && (
+                          {owner && l.balance > 0 && waiveFor !== l._id && (
                             <div className="mt-1 flex justify-end">
                               <button
                                 onClick={() => {
-                                  setWaiveFor({
-                                    id: l._id,
-                                    balance: l.balance,
-                                  });
+                                  setWaiveFor(l._id);
                                   setWaiveReason("");
                                 }}
                                 className="text-xs font-semibold text-muted-foreground underline"
@@ -351,53 +326,37 @@ export default function Debtors() {
                               </button>
                             </div>
                           )}
-                          {/* Crossing a balance out: a dialog, with the
-                              amount it will strike out */}
-                          {waiveFor?.id === l._id && (
-                            <Modal
-                              open
-                              onClose={() => {
-                                setWaiveFor(null);
-                                setWaiveReason("");
-                              }}
-                              title="Waive the rest?"
-                              footer={
-                                <div className="grid grid-cols-2 gap-2">
-                                  <BigButton
-                                    variant="soft"
-                                    onClick={() => {
-                                      setWaiveFor(null);
-                                      setWaiveReason("");
-                                    }}
-                                  >
-                                    Cancel
-                                  </BigButton>
-                                  <BigButton
-                                    loading={waiveBusy}
-                                    onClick={() => waive(l._id)}
-                                  >
-                                    Waive it
-                                  </BigButton>
-                                </div>
-                              }
-                            >
-                              <div className="space-y-3">
-                                <p className="font-medium text-amber-900">
-                                  Cross out {money(l.balance)}? It will not
-                                  count as money received — every total
-                                  drops by that much.
-                                </p>
-                                <input
-                                  value={waiveReason}
-                                  onChange={(e) =>
-                                    setWaiveReason(e.target.value)
-                                  }
-                                  placeholder="Reason (optional)"
-                                  maxLength={200}
-                                  className="h-11 w-full rounded-xl border border-input bg-white px-3 text-sm outline-none focus:border-primary"
-                                />
+                          {waiveFor === l._id && (
+                            <div className="mt-2 space-y-2 rounded-lg bg-white/90 p-2">
+                              <p className="font-medium text-amber-900">
+                                Cross out {money(l.balance)}? It will not
+                                count as money received.
+                              </p>
+                              <input
+                                value={waiveReason}
+                                onChange={(e) => setWaiveReason(e.target.value)}
+                                placeholder="Reason (optional)"
+                                maxLength={200}
+                                className="h-10 w-full rounded-xl border border-input bg-white px-3 text-sm outline-none focus:border-primary"
+                              />
+                              <div className="grid grid-cols-2 gap-2">
+                                <BigButton
+                                  variant="soft"
+                                  onClick={() => {
+                                    setWaiveFor(null);
+                                    setWaiveReason("");
+                                  }}
+                                >
+                                  Cancel
+                                </BigButton>
+                                <BigButton
+                                  loading={waiveBusy}
+                                  onClick={() => waive(l._id)}
+                                >
+                                  Waive it
+                                </BigButton>
                               </div>
-                            </Modal>
+                            </div>
                           )}
                         </li>
                       ))}

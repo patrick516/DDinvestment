@@ -4,7 +4,14 @@ import {
   useOutletContext,
   useSearchParams,
 } from "react-router-dom";
-import { Banknote, Minus, Plus, Trash2 } from "lucide-react";
+import {
+  Banknote,
+  ChevronDown,
+  Minus,
+  Plus,
+  ShoppingCart,
+  Trash2,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import { prettyPhone, unitCost } from "@/lib/format";
 import type {
@@ -14,7 +21,6 @@ import type {
 } from "@/types";
 import BigButton from "@/components/BigButton";
 import Field from "@/components/Field";
-import Modal from "@/components/Modal";
 import ProductSelect from "@/components/ProductSelect";
 import Thumb from "@/components/Thumb";
 import TodaySales from "@/components/TodaySales";
@@ -52,12 +58,12 @@ const emptyBuyer = { name: "", phone: "" };
 const personName = (k: { firstName: string; lastName: string }) =>
   [k.firstName, k.lastName].filter(Boolean).join(" ");
 
-// One screen for every sale. Picking items, typing a number and paying
-// each open as dialogs — the page itself never scrolls sideways into
-// another view. Recording is only writing down what was taken and to
-// whom: no money questions here. Cash is the default for walk-ins; for
-// drinkers the phone number is the identity. Money is entered whenever
-// it actually comes, from the list below or the Owed page.
+// One screen for every sale. Recording is only writing down what was
+// taken and to whom — no money questions here. Cash is the default for
+// walk-ins; for drinkers the phone number is the identity (tap their
+// number, it stays selected; the name is optional decoration). Money is
+// entered whenever it actually comes, from the list below or the Owed
+// page: whatever is not paid stays a debt.
 export default function Sell() {
   const { user } = useOutletContext<LayoutContext>();
   const [params, setParams] = useSearchParams();
@@ -73,10 +79,8 @@ export default function Sell() {
   const [who, setWho] = useState<"cash" | "person">("cash");
   // The selected person: number first, name only if it was written down
   const [buyer, setBuyer] = useState({ ...emptyBuyer });
-  // True while the "New number" dialog is open
+  // True while the "New person" fields are open under the chips
   const [addingNew, setAddingNew] = useState(false);
-  // True while the item picker dialog is open
-  const [pickerOpen, setPickerOpen] = useState(false);
   // Everyone who ever had a tab: one tap selects them again
   const [known, setKnown] = useState<KnownPerson[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -120,20 +124,6 @@ export default function Sell() {
     setWho("person");
     setAddingNew(true);
     setBuyer({ ...emptyBuyer });
-    setError("");
-  };
-
-  // The "New number" dialog: keep what was typed when it is closed for
-  // editing; a Cancel with nothing typed goes back to the cash default
-  const closeNew = () => {
-    setAddingNew(false);
-    if (!last9(buyer.phone)) pickCash();
-    else setError("");
-  };
-  const useNew = () => {
-    if (last9(buyer.phone).length < 7) return;
-    setAddingNew(false);
-    setWho("person");
     setError("");
   };
 
@@ -236,8 +226,6 @@ export default function Sell() {
         who === "person" ? buyer.name.trim() || prettyPhone(buyer.phone) : null,
       );
       setLines([]);
-      // Back to the page: the confirmation banner waits there
-      setPickerOpen(false);
       // The person stays selected for their next round; a fresh number
       // joins the chips straight away
       if (who === "person") {
@@ -245,6 +233,7 @@ export default function Sell() {
         loadKnown();
       }
       setSaleKey((k) => k + 1);
+      // Back to the top: the confirmation waits there
       window.scrollTo({ top: 0, behavior: "smooth" });
       // Stock changed, so get the fresh numbers
       load();
@@ -260,37 +249,17 @@ export default function Sell() {
     if (who === "person" && last9(buyer.phone) === last9(phone)) pickCash();
   };
 
-  // A typed number that is not in the chips yet still shows as selected
-  const typedUnknown =
-    who === "person" &&
-    !addingNew &&
-    !!buyer.phone &&
-    !known?.some((k) => last9(k.phone) === last9(buyer.phone));
-
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold">Sell</h1>
         <p className="text-sm text-muted-foreground">
-          Tap Add items, pick what they take, then Record. Walk-ins record
-          as cash. For drinkers tap their number up top — the number is
-          what matters, the name is optional. Money is entered whenever
-          it comes, from the list below or Owed.
+          Tap what they take, then Record. Walk-ins record as cash. For
+          drinkers tap their number up top — the number is what matters,
+          the name is optional. Money is entered whenever it comes, from
+          the list below or Owed.
         </p>
       </div>
-
-      {error && (
-        <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {doneTotal !== null && (
-        <p className="rounded-xl bg-emerald-100 p-3 font-medium text-emerald-800">
-          {doneName
-            ? `Recorded for ${doneName} · ${mk(doneTotal)}`
-            : `Recorded · ${mk(doneTotal)} cash`}
-        </p>
-      )}
 
       {/* Who this sale is written down for. Cash is the default; a
           drinker's number stays selected for their whole session */}
@@ -334,15 +303,6 @@ export default function Sell() {
               </button>
             );
           })}
-          {typedUnknown && (
-            <button
-              type="button"
-              onClick={() => setAddingNew(true)}
-              className="rounded-full bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/30 transition active:scale-95"
-            >
-              {prettyPhone(buyer.phone)}
-            </button>
-          )}
           <button
             type="button"
             onClick={pickNew}
@@ -357,28 +317,11 @@ export default function Sell() {
         </div>
       </div>
 
-      {/* Typing a number for the first time. Phone first and required,
+      {/* Typing a number in for the first time. Phone first and required,
           one optional name field — never a name for every walk-in */}
-      <Modal
-        open={addingNew}
-        onClose={closeNew}
-        title="New number"
-        footer={
-          <div className="grid grid-cols-2 gap-2">
-            <BigButton variant="soft" onClick={closeNew}>
-              Cancel
-            </BigButton>
-            <BigButton onClick={useNew} disabled={last9(buyer.phone).length < 7}>
-              Use this number
-            </BigButton>
-          </div>
-        }
-      >
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            The number is what matters — the name is only there if you
-            know it.
-          </p>
+      {who === "person" && addingNew && (
+        <div className="glass space-y-2 p-4">
+          <p className="text-sm font-semibold">New number</p>
           <Field
             label="Phone"
             type="tel"
@@ -397,11 +340,54 @@ export default function Sell() {
             autoComplete="off"
           />
         </div>
-      </Modal>
+      )}
 
-      {/* The basket: a card on the page, with the picker opening over it */}
-      <div className="space-y-3">
-        <div className="flex items-baseline justify-between">
+      {/* Phone only: a strip that stays at the top and jumps to the basket */}
+      {lines.length > 0 && (
+        <button
+          onClick={() =>
+            document
+              .getElementById("basket")
+              ?.scrollIntoView({ behavior: "smooth" })
+          }
+          className="sticky top-16 z-10 flex w-full items-center justify-between rounded-2xl bg-primary px-4 py-3 font-semibold text-primary-foreground shadow-lg shadow-primary/30 xl:hidden"
+        >
+          <span className="flex items-center gap-2">
+            <ShoppingCart size={20} /> {bottles} pcs
+            {shots > 0 && <> · {shots} shots</>} · {mk(total)}
+          </span>
+          <span className="flex items-center gap-1 text-sm">
+            Review <ChevronDown size={18} />
+          </span>
+        </button>
+      )}
+
+      {error && (
+        <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {doneTotal !== null && (
+        <p className="rounded-xl bg-emerald-100 p-3 font-medium text-emerald-800">
+          {doneName
+            ? `Recorded for ${doneName} · ${mk(doneTotal)}`
+            : `Recorded · ${mk(doneTotal)} cash`}
+        </p>
+      )}
+
+      {/* Very wide screens: items on the left, basket on the right */}
+      <div className="space-y-5 xl:grid xl:grid-cols-[1fr_360px] xl:items-start xl:gap-6 xl:space-y-0">
+        <div>
+          {products && (
+            <ProductSelect
+              products={products}
+              onPick={add}
+              gridClass="sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-2 2xl:grid-cols-3"
+            />
+          )}
+        </div>
+
+        <aside id="basket" className="space-y-3 xl:sticky xl:top-24">
           <h2 className="text-lg font-bold">
             Basket{" "}
             {lines.length > 0 && (
@@ -410,213 +396,131 @@ export default function Sell() {
               </span>
             )}
           </h2>
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              setPickerOpen(true);
-            }}
-            className="flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold transition active:scale-95"
-          >
-            <Plus size={15} /> Add items
-          </button>
-        </div>
+          {lines.length === 0 && (
+            <p className="glass p-6 text-center text-sm text-muted-foreground">
+              Tap an item to add it to the sale.
+            </p>
+          )}
 
-        {lines.length === 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              setPickerOpen(true);
-            }}
-            className="flex w-full flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-primary/40 bg-white/60 px-6 py-10 text-center transition active:scale-95"
-          >
-            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md shadow-primary/30">
-              <Plus size={26} />
-            </span>
-            <span className="font-semibold">Add items</span>
-            <span className="text-sm text-muted-foreground">
-              Search or browse — tap to fill the basket. Nothing on this
-              page scrolls away.
-            </span>
-          </button>
-        )}
-
-        {lines.map((line) => {
-          const { product: p, qty, unit } = line;
-          return (
-            <article key={p._id} className="glass space-y-3 p-3">
-              <div className="flex items-center gap-3">
-                <Thumb image={p.image} name={p.name} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">
-                    {p.name} {p.size}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {mk(linePrice(line))} per {unit === "shot" ? "shot" : "bottle"}
-                    {" · "}
-                    {p.sellByShots
-                      ? `${p.openShots || 0} shots open · ${p.currentStock} bottles`
-                      : `${p.currentStock} in stock`}
-                  </p>
-                </div>
-                <button
-                  onClick={() => remove(p._id)}
-                  aria-label="Remove"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl text-destructive hover:bg-destructive/10"
-                >
-                  <Trash2 size={18} />
-                </button>
-              </div>
-
-              {/* Items sold both ways choose their unit per line. The
-                  server opens bottles as needed when shots run past the
-                  open pool, so the shot cap counts whole bottles too */}
-              {p.sellByShots && (
-                <div className="flex gap-2">
+          {lines.map((line) => {
+            const { product: p, qty, unit } = line;
+            return (
+              <article key={p._id} className="glass space-y-3 p-3">
+                <div className="flex items-center gap-3">
+                  <Thumb image={p.image} name={p.name} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">
+                      {p.name} {p.size}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {mk(linePrice(line))} per {unit === "shot" ? "shot" : "bottle"}
+                      {" · "}
+                      {p.sellByShots
+                        ? `${p.openShots || 0} shots open · ${p.currentStock} bottles`
+                        : `${p.currentStock} in stock`}
+                    </p>
+                  </div>
                   <button
-                    onClick={() => setUnit(p._id, "bottle")}
-                    disabled={unit === "bottle" || p.currentStock < 1}
-                    className={`flex-1 rounded-xl py-2 text-sm font-semibold transition ${
-                      unit === "bottle"
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-secondary disabled:opacity-40"
-                    }`}
+                    onClick={() => remove(p._id)}
+                    aria-label="Remove"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl text-destructive hover:bg-destructive/10"
                   >
-                    Bottle
-                  </button>
-                  <button
-                    onClick={() => setUnit(p._id, "shot")}
-                    disabled={unit === "shot" || shotCap(p) < 1}
-                    className={`flex-1 rounded-xl py-2 text-sm font-semibold transition ${
-                      unit === "shot"
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-secondary disabled:opacity-40"
-                    }`}
-                  >
-                    Shot
+                    <Trash2 size={18} />
                   </button>
                 </div>
-              )}
 
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setQty(p._id, qty - 1)}
-                    aria-label="Less"
-                    className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary"
-                  >
-                    <Minus size={18} />
-                  </button>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    value={qty}
-                    onChange={(e) =>
-                      setQty(p._id, Math.floor(Number(e.target.value)) || 1)
-                    }
-                    className="h-11 w-16 rounded-xl border border-input bg-white/80 text-center font-semibold outline-none focus:border-primary"
-                  />
-                  <button
-                    onClick={() => setQty(p._id, qty + 1)}
-                    aria-label="More"
-                    className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary"
-                  >
-                    <Plus size={18} />
-                  </button>
-                  <span className="text-sm text-muted-foreground">
-                    {unit === "shot" ? "shots" : "pcs"}
-                  </span>
-                </div>
-                <p className="text-lg font-bold">
-                  {mk(qty * linePrice(line))}
-                </p>
-              </div>
-            </article>
-          );
-        })}
-
-        {/* Total and the Record button */}
-        {lines.length > 0 && (
-          <div className="glass space-y-3 p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Total</span>
-              <span className="text-2xl font-bold">{mk(total)}</span>
-            </div>
-
-            {user?.role === "owner" && (
-              <p className="text-right text-sm text-muted-foreground">
-                Profit on this sale: {mk(profit)}
-              </p>
-            )}
-
-            {/* Writing it down: no money is asked for here. Whatever
-                is not paid later stays on that person's debt */}
-            <BigButton onClick={complete} loading={loading}>
-              {who === "person"
-                ? `Record for ${buyer.name.trim() || (buyer.phone ? prettyPhone(buyer.phone) : "new number")} · ${mk(total)}`
-                : `Record sale · ${mk(total)}`}
-            </BigButton>
-          </div>
-        )}
-      </div>
-
-      {/* The item picker: a dialog over the page, so nothing on the
-          page itself has to scroll to reach the products */}
-      <Modal
-        open={pickerOpen}
-        onClose={() => {
-          setPickerOpen(false);
-          setError("");
-        }}
-        title="Add items"
-        footer={
-          <div className="space-y-2">
-            {error && (
-              <p className="text-sm text-destructive">{error}</p>
-            )}
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm text-muted-foreground">
-                {pieces > 0
-                  ? `${pieces} ${pieces === 1 ? "piece" : "pieces"} · ${mk(total)}`
-                  : "Nothing added yet"}
-              </span>
-              <div className="flex gap-2">
-                <div className="w-28">
-                  <BigButton
-                    variant="soft"
-                    onClick={() => {
-                      setPickerOpen(false);
-                      setError("");
-                    }}
-                  >
-                    Done
-                  </BigButton>
-                </div>
-                {lines.length > 0 && (
-                  <div className="min-w-[11rem] flex-1">
-                    <BigButton onClick={complete} loading={loading}>
-                      Record · {mk(total)}
-                    </BigButton>
+                {/* Items sold both ways choose their unit per line. The
+                    server opens bottles as needed when shots run past the
+                    open pool, so the shot cap counts whole bottles too */}
+                {p.sellByShots && (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setUnit(p._id, "bottle")}
+                      disabled={unit === "bottle" || p.currentStock < 1}
+                      className={`flex-1 rounded-xl py-2 text-sm font-semibold transition ${
+                        unit === "bottle"
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-secondary disabled:opacity-40"
+                      }`}
+                    >
+                      Bottle
+                    </button>
+                    <button
+                      onClick={() => setUnit(p._id, "shot")}
+                      disabled={unit === "shot" || shotCap(p) < 1}
+                      className={`flex-1 rounded-xl py-2 text-sm font-semibold transition ${
+                        unit === "shot"
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-secondary disabled:opacity-40"
+                      }`}
+                    >
+                      Shot
+                    </button>
                   </div>
                 )}
+
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setQty(p._id, qty - 1)}
+                      aria-label="Less"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary"
+                    >
+                      <Minus size={18} />
+                    </button>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={qty}
+                      onChange={(e) =>
+                        setQty(p._id, Math.floor(Number(e.target.value)) || 1)
+                      }
+                      className="h-11 w-16 rounded-xl border border-input bg-white/80 text-center font-semibold outline-none focus:border-primary"
+                    />
+                    <button
+                      onClick={() => setQty(p._id, qty + 1)}
+                      aria-label="More"
+                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary"
+                    >
+                      <Plus size={18} />
+                    </button>
+                    <span className="text-sm text-muted-foreground">
+                      {unit === "shot" ? "shots" : "pcs"}
+                    </span>
+                  </div>
+                  <p className="text-lg font-bold">
+                    {mk(qty * linePrice(line))}
+                  </p>
+                </div>
+              </article>
+            );
+          })}
+
+          {/* Total and the Record button */}
+          {lines.length > 0 && (
+            <div className="glass space-y-3 p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Total</span>
+                <span className="text-2xl font-bold">{mk(total)}</span>
               </div>
+
+              {user?.role === "owner" && (
+                <p className="text-right text-sm text-muted-foreground">
+                  Profit on this sale: {mk(profit)}
+                </p>
+              )}
+
+              {/* Writing it down: no money is asked for here. Whatever
+                  is not paid later stays on that person's debt */}
+              <BigButton onClick={complete} loading={loading}>
+                {who === "person"
+                  ? `Record for ${buyer.name.trim() || (buyer.phone ? prettyPhone(buyer.phone) : "new number")} · ${mk(total)}`
+                  : `Record sale · ${mk(total)}`}
+              </BigButton>
             </div>
-          </div>
-        }
-      >
-        {products ? (
-          <ProductSelect
-            products={products}
-            onPick={add}
-            gridClass="sm:grid-cols-2"
-          />
-        ) : (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            Loading the shelf...
-          </p>
-        )}
-      </Modal>
+          )}
+        </aside>
+      </div>
 
       {/* Everything recorded today: settle a person when they leave */}
       <TodaySales refreshKey={saleKey} onSettled={onSettled} />
